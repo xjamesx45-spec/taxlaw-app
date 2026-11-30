@@ -36,6 +36,9 @@ flutter build windows --release --dart-define-from-file=tool/.app_secrets.json  
 
 ## 원격 작업 (폰에서 Remote Control)
 - 사용자가 폰으로 세션을 볼 때는 결과물(스크린샷, APK)을 `SendUserFile`로 보낸다. PC 화면 변경은 위젯 테스트로 PNG를 만들어 보여 준다
+- 화면 PNG: `$env:SHOTS=1; flutter test test/pc_layout_test.dart` → `build\screenshots\` (PC 1400×900, 펼친 폴드 716×833, 폰 400×850)
+- 폰 전송 한도는 30MB라 전체 APK(약 53MB)는 안 간다. 폰(폴드8)에 보낼 땐 `flutter build apk --release --split-per-abi --target-platform android-arm64 --dart-define-from-file=tool/.app_secrets.json` → `app-arm64-v8a-release.apk`(약 20MB). 이 APK는 versionCode가 2001처럼 커지므로, 한 번 설치한 뒤에는 전체 APK(versionCode 1)를 덮어 설치할 수 없다
+- 두 칸 화면 조건은 `lib/reader.dart`의 `useWideLayout` (PC 폭 900 이상, 안드로이드는 폭 600·짧은 변 550 이상 = 펼친 폴드)
 - APK에는 `AI_SEARCH_TOKEN`이 들어 있으므로 GitHub Releases 등 공개된 곳에 올리지 않는다
 - 진행 중인 PC 모드 작업: `docs/pc-mode.md`
 
