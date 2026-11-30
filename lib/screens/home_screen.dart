@@ -70,7 +70,8 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: InkWell(
               borderRadius: BorderRadius.circular(28),
-              onTap: () => Navigator.of(context)
+              // PC 두 칸 화면에서는 왼쪽 칸이 별도 Navigator라서, 검색은 전체 창에 연다
+              onTap: () => Navigator.of(context, rootNavigator: true)
                   .push(MaterialPageRoute(builder: (_) => const SearchScreen())),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

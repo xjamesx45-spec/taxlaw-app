@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'linker.dart';
 import 'models.dart';
+import 'reader.dart';
 import 'repository.dart';
 import 'screens/article_screen.dart';
 
@@ -29,7 +30,9 @@ LinkContext makeLinkContext(LawDoc doc, Article article, {int? para, String? ite
 }
 
 /// 인용 링크를 눌렀을 때: 해당 조문 화면을 새로 연다 (뒤로가기로 복귀).
+/// PC 두 칸 화면에서는 새 화면 대신 오른쪽 칸만 바꾼다.
 Future<void> openTarget(BuildContext context, LinkTarget target) async {
+  final reader = ReaderScope.maybeOf(context);
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   final doc = await LawRepository.instance.loadDoc(target.docId);
@@ -43,6 +46,10 @@ Future<void> openTarget(BuildContext context, LinkTarget target) async {
     messenger.showSnackBar(
       SnackBar(content: Text('${doc.name}에서 해당 조문을 찾을 수 없습니다.')),
     );
+    return;
+  }
+  if (reader != null) {
+    reader.open(doc, index, highlight: target);
     return;
   }
   navigator.push(MaterialPageRoute(

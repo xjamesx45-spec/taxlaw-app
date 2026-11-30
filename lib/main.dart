@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'repository.dart';
-import 'screens/home_screen.dart';
+import 'screens/wide_home_screen.dart';
 import 'settings.dart';
 
 Future<void> main() async {
@@ -24,7 +24,7 @@ class TaxLawApp extends StatelessWidget {
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
       ),
-      home: const HomeScreen(),
+      home: const AppShell(),
     );
   }
 }

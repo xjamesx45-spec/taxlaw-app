@@ -1,0 +1,152 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taxlaw_app/main.dart';
+import 'package:taxlaw_app/models.dart';
+import 'package:taxlaw_app/reader.dart';
+import 'package:taxlaw_app/repository.dart';
+import 'package:taxlaw_app/screens/article_screen.dart';
+import 'package:taxlaw_app/screens/wide_home_screen.dart';
+import 'package:taxlaw_app/settings.dart';
+
+/// PC 두 칸 화면과 폰 화면을 실제 세법 데이터로 그려 본다.
+/// 스크린샷은 build/screenshots/ 에 저장된다 (커밋하지 않음).
+/// 화면 확인용 PNG를 원하면: SHOTS=1 flutter test test/pc_layout_test.dart  (PowerShell: $env:SHOTS=1)
+final _shots = Platform.environment['SHOTS'] == '1';
+
+Future<void> _loadFonts() async {
+  // 테스트 기본 글꼴은 네모 칸이라, 스크린샷용으로 맑은 고딕과 아이콘 글꼴을 넣는다
+  final malgun = File(r'C:\Windows\Fonts\malgun.ttf');
+  if (malgun.existsSync()) {
+    final bytes = malgun.readAsBytesSync();
+    for (final family in ['Roboto', 'Segoe UI', 'FlutterTest']) {
+      await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    }
+  }
+  final icons = File('build/unit_test_assets/fonts/MaterialIcons-Regular.otf');
+  if (icons.existsSync()) {
+    await (FontLoader('MaterialIcons')
+          ..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync()))))
+        .load();
+  }
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (!_shots) return;
+  await tester.runAsync(() async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(_rootKey));
+    final image = await boundary.toImage();
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    final file = File('build/screenshots/$name.png')..createSync(recursive: true);
+    file.writeAsBytesSync(png!.buffer.asUint8List());
+    // ignore: avoid_print
+    print('saved ${file.absolute.path}');
+  });
+}
+
+final _rootKey = GlobalKey();
+
+Future<void> _pumpApp(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(RepaintBoundary(key: _rootKey, child: const TaxLawApp()));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openLawList(WidgetTester tester) async {
+  await tester.tap(find.text('세법'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('법인세법'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('법').first);
+  // 조문 목록은 FutureBuilder로 읽는다
+  for (var i = 0; i < 5; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Settings.instance.load();
+    final catalog =
+        Catalog.fromJson(jsonDecode(File('assets/data/catalog.json').readAsStringSync()));
+    LawRepository.instance
+        .initForTest(Directory.systemTemp.createTempSync('taxlaw_test'), catalog);
+    for (final m in catalog.allDocs) {
+      if (m.file.isNotEmpty) await LawRepository.instance.loadDoc(m.id);
+    }
+    await _loadFonts();
+  });
+
+  testWidgets('넓은 PC 창: 목록과 본문을 두 칸으로, 인용은 오른쪽 칸에서 연다', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    expect(find.byType(WideHomeScreen), findsOneWidget);
+    expect(find.text('왼쪽 목록에서 조문을 고르세요.'), findsOneWidget);
+    await _shot(tester, 'pc_1_home');
+
+    await _openLawList(tester);
+    final item = find.textContaining('대손금의 손금불산입');
+    await tester.scrollUntilVisible(item, 300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+
+    // 새 화면으로 넘어가지 않고 오른쪽 칸에 열린다
+    expect(find.byType(ArticleScreen), findsNothing);
+    expect(find.text('제19조의2(대손금의 손금불산입)'), findsOneWidget);
+    final reader = ReaderScope.maybeOf(tester.element(find.byType(ReaderPane)))!;
+    expect(reader.current!.article.label, '제19조의2');
+    expect(reader.canBack, isFalse);
+    await _shot(tester, 'pc_2_article');
+
+    // 본문 속 인용 "제28조…"를 누르면 오른쪽 칸만 바뀌고 뒤로 가기가 생긴다
+    await tester.tapOnText(find.textRange.ofSubstring('제28조제1항제4호나목'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsNothing);
+    expect(reader.current!.article.label, '제28조');
+    expect(reader.current!.highlight?.para, 1);
+    expect(reader.canBack, isTrue);
+    await _shot(tester, 'pc_3_link');
+
+    await tester.tap(find.byTooltip('뒤로'));
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제19조의2');
+    expect(reader.canForward, isTrue);
+
+    await tester.tap(find.byTooltip('앞으로'));
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제28조');
+
+    await tester.tap(find.byTooltip('다음 조'));
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, isNot('제28조'));
+  });
+
+  testWidgets('폰 화면은 그대로: 조문을 누르면 새 화면으로', (tester) async {
+    await _pumpApp(tester, const Size(400, 850));
+    expect(find.byType(WideHomeScreen), findsNothing);
+    await _shot(tester, 'phone_1_home');
+
+    await _openLawList(tester);
+    final item = find.textContaining('대손금의 손금불산입');
+    await tester.scrollUntilVisible(item, 300, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsOneWidget);
+    await _shot(tester, 'phone_2_article');
+  });
+}

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../reader.dart';
 import '../repository.dart';
 import '../settings.dart';
 import 'article_screen.dart';
@@ -56,6 +57,8 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
 
   Widget _list(BuildContext context, LawDoc doc) {
     final theme = Theme.of(context);
+    final reader = ReaderScope.watch(context); // PC 두 칸 화면이면 오른쪽 칸에서 연다
+    final current = reader?.current;
     return ListView.builder(
       itemCount: doc.units.length,
       itemBuilder: (context, i) {
@@ -69,15 +72,20 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
           );
         }
         final a = u as Article;
+        final index = doc.indexOfKey(a.key);
         return ListTile(
           dense: true,
+          selected: current != null && current.doc.id == doc.id && current.index == index,
+          selectedTileColor: theme.colorScheme.secondaryContainer.withValues(alpha: 0.6),
           title: Text.rich(TextSpan(children: [
             TextSpan(text: a.label, style: const TextStyle(fontWeight: FontWeight.bold)),
             if (a.title.isNotEmpty) TextSpan(text: '  ${a.title}'),
           ]), style: const TextStyle(fontSize: 16)),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => ArticleScreen(doc: doc, initialIndex: doc.indexOfKey(a.key)),
-          )),
+          onTap: () => reader != null
+              ? reader.open(doc, index)
+              : Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ArticleScreen(doc: doc, initialIndex: index),
+                )),
         );
       },
     );

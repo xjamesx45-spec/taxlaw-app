@@ -38,6 +38,12 @@ class LawRepository {
     catalog = await _loadLocalCatalog();
   }
 
+  /// 위젯 테스트용: 앱 저장소 대신 임시 폴더와 주어진 목록을 쓴다.
+  void initForTest(Directory dir, Catalog value) {
+    _dir = dir;
+    catalog = value;
+  }
+
   File _cacheFile(String name) => File('${_dir.path}/$name');
 
   Future<Catalog> _loadLocalCatalog() async {
