@@ -15,7 +15,7 @@ import 'package:taxlaw_app/screens/article_screen.dart';
 import 'package:taxlaw_app/screens/wide_home_screen.dart';
 import 'package:taxlaw_app/settings.dart';
 
-/// PC 두 칸 화면과 폰 화면을 실제 세법 데이터로 그려 본다.
+/// PC·폴드 두 칸 화면과 폰 화면을 실제 세법 데이터로 그려 본다.
 /// 스크린샷은 build/screenshots/ 에 저장된다 (커밋하지 않음).
 /// 화면 확인용 PNG를 원하면: SHOTS=1 flutter test test/pc_layout_test.dart  (PowerShell: $env:SHOTS=1)
 final _shots = Platform.environment['SHOTS'] == '1';
@@ -132,7 +132,7 @@ void main() {
     await tester.tap(find.byTooltip('다음 조'));
     await tester.pumpAndSettle();
     expect(reader.current!.article.label, isNot('제28조'));
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('폰 화면은 그대로: 조문을 누르면 새 화면으로', (tester) async {
     await _pumpApp(tester, const Size(400, 850));
@@ -148,5 +148,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ArticleScreen), findsOneWidget);
     await _shot(tester, 'phone_2_article');
+  });
+
+  test('두 칸 조건: 폴드 펼친 화면만, 일반 폰은 가로로 돌려도 한 칸', () {
+    // 테스트 기본 플랫폼은 안드로이드
+    expect(useWideLayout(const Size(716, 833)), isTrue); // 폴드 안쪽 세로
+    expect(useWideLayout(const Size(833, 716)), isTrue); // 폴드 안쪽 가로
+    expect(useWideLayout(const Size(400, 850)), isFalse); // 일반 폰·폴드 바깥 화면
+    expect(useWideLayout(const Size(900, 400)), isFalse); // 일반 폰 가로
+  });
+
+  testWidgets('펼친 폴드: 두 칸, 밀어서 다음 조, 뒤로 버튼, 접으면 읽던 조문 유지', (tester) async {
+    await _pumpApp(tester, const Size(716, 833));
+    expect(find.byType(WideHomeScreen), findsOneWidget);
+
+    await _openLawList(tester);
+    final item = find.textContaining('대손금의 손금불산입');
+    await tester.scrollUntilVisible(item, 300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsNothing);
+    final reader = ReaderScope.maybeOf(tester.element(find.byType(ReaderPane)))!;
+    expect(reader.current!.article.label, '제19조의2');
+    await _shot(tester, 'fold_1_article');
+
+    await tester.tapOnText(find.textRange.ofSubstring('제28조제1항제4호나목'));
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제28조');
+    await _shot(tester, 'fold_2_link');
+
+    // 안드로이드 뒤로 버튼: 오른쪽 칸 기록부터 되돌린다
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제19조의2');
+
+    // 왼쪽으로 밀면 다음 조
+    // 실제 안드로이드처럼 기기 터치 감도를 준다 (없으면 본문 선택이 가로 드래그를 가져간다)
+    tester.view.gestureSettings = const ui.GestureSettings(physicalTouchSlop: 8);
+    await tester.pump();
+    await tester.fling(find.byType(ReaderPane), const Offset(-300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제20조');
+
+    // 기록이 없으면 왼쪽 목록이 한 단계 올라간다
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('시행령'), findsOneWidget); // 법 / 시행령 / 시행규칙 고르는 화면
+
+    // 접으면 읽던 조문이 한 칸 화면으로 열린다
+    tester.view.physicalSize = const Size(400, 850);
+    await tester.pumpAndSettle();
+    expect(find.byType(WideHomeScreen), findsNothing);
+    expect(find.byType(ArticleScreen), findsOneWidget);
+    expect(find.text('제20조'), findsWidgets);
   });
 }

@@ -1,18 +1,30 @@
-import 'dart:io' show Platform;
-
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import 'linker.dart';
 import 'models.dart';
 
-/// PC 두 칸 화면을 쓸 최소 창 폭
+/// PC에서 두 칸 화면을 쓸 최소 창 폭
 const wideLayoutMinWidth = 900.0;
 
-/// 넓은 창의 PC에서만 두 칸 화면을 쓴다. 폰·태블릿은 기존 화면 그대로.
-bool useWideLayout(double width) {
-  final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-  return desktop && width >= wideLayoutMinWidth;
+/// 폴드 안쪽 화면·태블릿에서 두 칸 화면을 쓸 최소 폭과 최소 짧은 변.
+/// 짧은 변 조건이 있어서 일반 폰(폴드 바깥 화면 포함)을 가로로 돌려도 한 칸 그대로다.
+const touchWideMinWidth = 600.0;
+const touchWideMinShortestSide = 550.0;
+
+bool get isDesktop => switch (defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS => true,
+      _ => false,
+    };
+
+/// 두 칸 화면을 쓸지: PC는 넓은 창, 폰은 폴드를 펼쳤을 때(또는 태블릿).
+bool useWideLayout(Size size) {
+  if (isDesktop) return size.width >= wideLayoutMinWidth;
+  return size.width >= touchWideMinWidth && size.shortestSide >= touchWideMinShortestSide;
 }
+
+/// 두 칸 화면에서 왼쪽 목록 칸의 폭
+double listPaneWidth(double totalWidth) => totalWidth >= 1000 ? 360 : 300;
 
 /// 오른쪽 칸에 보여 줄 조문 하나
 class ReaderEntry {
