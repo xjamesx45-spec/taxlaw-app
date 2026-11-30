@@ -60,6 +60,7 @@ Future<void> main(List<String> args) async {
               {'OC': oc, 'target': 'law', 'MST': mst, 'type': 'JSON'});
           final doc = normalize(raw, d['id'], d['kind']);
           if ((doc['units'] as List).isEmpty) throw '조문이 비어 있습니다';
+          await _downloadImages(client, jsonEncode(doc));
           await File('${_outDir.path}/$file').writeAsString(jsonEncode(doc));
           record();
           changed++;
@@ -86,6 +87,44 @@ Future<void> main(List<String> args) async {
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
+
+/// 조문 속 수식 그림({{img:번호}})을 assets/data/img/번호.img 로 받아둔다 (이미 있으면 건너뜀).
+Future<void> _downloadImages(HttpClient client, String docJson) async {
+  final dir = Directory('${_outDir.path}/img');
+  await dir.create(recursive: true);
+  for (final m in imageMarkerRe.allMatches(docJson)) {
+    final seq = m.group(1)!;
+    final f = File('${dir.path}/$seq.img');
+    if (await f.exists()) continue;
+    final req = await client.getUrl(Uri.parse('https://www.law.go.kr/flDownload.do?flSeq=$seq'));
+    final res = await req.close();
+    final bytes = await res.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+    final isImage = (res.headers.contentType?.primaryType ?? '') == 'image';
+    if (res.statusCode == 200 && isImage && bytes.isNotEmpty) {
+      await f.writeAsBytes(bytes);
+    } else {
+      stderr.writeln('    그림 $seq 받기 실패 (HTTP ${res.statusCode})');
+    }
+  }
+}
+
+/// 앱이 그림 자리로 인식하는 표시
+final imageMarkerRe = RegExp(r'\{\{img:(\d+)\}\}');
+
+/// 법제처 본문의 <img src="...flSeq=N" ...>글자로 그린 표</img> 를 {{img:N}} 으로 바꾼다.
+/// 글자로 그린 표는 그림과 내용이 같으므로 버린다.
+String _replaceImages(String s) {
+  s = s.replaceAllMapped(
+    RegExp(r'<img[^>]*?flSeq=(\d+)[^>]*>[\s\S]*?</img>', caseSensitive: false),
+    (m) => '\n{{img:${m.group(1)}}}\n',
+  );
+  s = s.replaceAllMapped(
+    RegExp(r'<img[^>]*?flSeq=(\d+)[^>]*>', caseSensitive: false),
+    (m) => '\n{{img:${m.group(1)}}}\n',
+  );
+  s = s.replaceAll(RegExp(r'</?img[^>]*>', caseSensitive: false), '');
+  return s.replaceAll(RegExp(r'\n{2,}'), '\n').trim();
+}
 
 String _readOc() {
   final env = Platform.environment['LAW_OC'];
@@ -129,11 +168,13 @@ Future<Map<String, dynamic>> _search(HttpClient client, String oc, String name) 
 List _list(dynamic v) => v == null ? const [] : (v is List ? v : [v]);
 
 /// 문자열/배열/중첩배열 어느 형태로 와도 줄 단위 문자열로 합친다.
-String _text(dynamic v) {
+String _text(dynamic v) => _replaceImages(_rawText(v));
+
+String _rawText(dynamic v) {
   if (v == null) return '';
   if (v is String) return v.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty).join('\n');
-  if (v is List) return v.map(_text).where((s) => s.isNotEmpty).join('\n');
-  if (v is Map && v['content'] != null) return _text(v['content']);
+  if (v is List) return v.map(_rawText).where((s) => s.isNotEmpty).join('\n');
+  if (v is Map && v['content'] != null) return _rawText(v['content']);
   return v.toString().trim();
 }
 

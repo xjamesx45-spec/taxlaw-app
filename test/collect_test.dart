@@ -19,7 +19,11 @@ void main() {
               '조문여부': '조문', '조문번호': '19', '조문가지번호': '2', '조문제목': '대손금의 손금불산입',
               '조문내용': '제19조의2(대손금의 손금불산입)',
               '항': [
-                {'항번호': '①', '항내용': '① 대손금은 손금에 산입한다.'},
+                {
+                  '항번호': '①',
+                  '항내용': '① 대손금은 손금에 산입한다. <개정 2019.2.12><img src="http://www.law.go.kr/flDownload.do?flSeq=40461269"  alt="img40461269" >\n'
+                      '┌────┐\n│ 환산내용연수 = (A 또는 B) × 12 │\n└────┘\n</img>',
+                },
                 {
                   '항번호': '②', '항내용': ['② 다음 각 호의 채권에는 적용하지 아니한다.'],
                   '호': [
@@ -56,6 +60,8 @@ void main() {
     expect(a.label, '제19조의2');
     expect(a.body, '');
     expect(a.paragraphs.map((p) => p.n), [1, 2]);
+    // <img>와 글자로 그린 표는 그림 표시로 바뀐다
+    expect(a.paragraphs[0].text, '① 대손금은 손금에 산입한다. <개정 2019.2.12>\n{{img:40461269}}');
     expect(a.paragraphs[1].items.map((i) => i.n), ['1', '2']);
     expect(a.paragraphs[1].items[1].subs.single.n, '가');
     expect(a.paragraphs[1].items[1].subs.single.text, '가. 업무무관 가지급금');
