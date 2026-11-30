@@ -59,6 +59,9 @@ class _LawTextState extends State<LawText> {
     final spans = <InlineSpan>[];
     for (final seg in linkify(text, widget.linkContext)) {
       switch (seg) {
+        case LinkSeg(:final target) when target.docId == answerDocId:
+          // AI 답변 속 "제1항"처럼 어느 법령인지 모르는 인용은 링크하지 않는다
+          spans.add(TextSpan(text: seg.text));
         case LinkSeg(:final target):
           final r = TapGestureRecognizer()..onTap = () => openTarget(context, target);
           _recognizers.add(r);

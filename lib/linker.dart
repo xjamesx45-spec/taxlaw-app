@@ -1,6 +1,9 @@
 // 조문 본문에서 "제19조제2항", "같은 조 제3항", "법 제55조", "「소득세법」 제20조" 같은
 // 인용을 찾아 링크로 바꾼다.
 
+/// AI 답변처럼 특정 법령 안이 아닌 글에 쓰는 가상의 문서 id
+const answerDocId = '__answer__';
+
 class LinkTarget {
   final String docId;
   final String articleKey; // "19", "19-2"

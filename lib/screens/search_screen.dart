@@ -6,6 +6,7 @@ import '../ai_search.dart';
 import '../linker.dart';
 import '../repository.dart';
 import '../search.dart';
+import '../widgets/law_text.dart';
 import 'article_screen.dart';
 
 enum SearchMode { normal, ai }
@@ -35,6 +36,8 @@ class _SearchScreenState extends State<SearchScreen> {
   List<TermGroup> _groups = [];
   bool _partial = false; // 모든 단어가 들어간 조문이 없어 일부만 일치하는 결과
   String? _searched;
+  String? _answer; // AI 답변
+  String? _step; // AI 진행 상황
 
   @override
   void dispose() {
@@ -93,41 +96,38 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _runAi(String q) async {
     FocusScope.of(context).unfocus();
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _step = '준비 중…';
+      _answer = null;
+      _searched = null;
+    });
     try {
       final index = await _index;
-      final s = await askAi(q);
-      final picks = <SearchHit>[];
-      for (final name in s.articles) {
-        final r = resolveArticleName(name, _repo.catalog);
-        if (r == null) continue;
-        final ids = _docIds;
-        if (ids != null && !ids.contains(r.$1)) continue;
-        final doc = index.docs.where((d) => d.id == r.$1).firstOrNull;
-        final i = doc?.indexOfKey(r.$2) ?? -1;
-        if (doc == null || i < 0) continue; // AI가 없는 조문을 지어낸 경우는 버린다
-        if (picks.any((p) => p.doc.id == doc.id && p.articleIndex == i)) continue;
-        final a = doc.articles[i];
-        picks.add(SearchHit(
-          doc: doc,
-          articleIndex: i,
-          para: null,
-          item: null,
-          snippet: a.body.isNotEmpty
-              ? a.body
-              : (a.paragraphs.isNotEmpty ? a.paragraphs.first.text : ''),
-          score: 0,
-          matchedGroups: 0,
-        ));
-      }
-      final groups = [for (final k in s.keywords) termGroup(k)];
-      final hits = index.search(groups, requireAll: false, docIds: _docIds, limit: 100);
+      final family = _family == null
+          ? null
+          : [for (final g in _repo.catalog.groups) ...g.laws].where((l) => l.id == _family).firstOrNull;
+      final r = await askAiAnswer(
+        q,
+        index: index,
+        catalog: _repo.catalog,
+        docIds: _docIds,
+        scopeNames: family == null ? const [] : [family.name],
+        onStep: (s) {
+          if (mounted) setState(() => _step = s);
+        },
+      );
       if (!mounted) return;
+      final cited = {for (final c in r.cited) '${c.doc.id}|${c.articleIndex}'};
       setState(() {
-        _groups = groups;
-        _aiKeywords = s.keywords;
-        _aiPicks = picks;
-        _hits = hits;
+        _groups = [for (final k in r.queries) ...parseQuery(k)];
+        _aiKeywords = r.queries;
+        _answer = r.answer;
+        _aiPicks = r.cited;
+        _hits = [
+          for (final s in r.sources)
+            if (!cited.contains('${s.doc.id}|${s.articleIndex}')) s
+        ];
         _partial = false;
         _searched = q;
       });
@@ -142,7 +142,12 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _step = null;
+        });
+      }
     }
   }
 
@@ -172,7 +177,7 @@ class _SearchScreenState extends State<SearchScreen> {
           onChanged: _onChanged,
           onSubmitted: (_) => _run(),
           decoration: InputDecoration(
-            hintText: ai ? '질문을 입력 (예: 임원 퇴직금 한도)' : '단어 또는 조문 번호 (예: 대손금, 19의2)',
+            hintText: ai ? '질문 입력 후 검색 (예: 연금충당부채 세무처리)' : '단어 또는 조문 번호 (예: 대손금, 19의2)',
             border: InputBorder.none,
           ),
         ),
@@ -199,7 +204,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 ButtonSegment(
                     value: SearchMode.normal, icon: Icon(Icons.search), label: Text('일반 검색')),
                 ButtonSegment(
-                    value: SearchMode.ai, icon: Icon(Icons.auto_awesome), label: Text('AI 검색')),
+                    value: SearchMode.ai, icon: Icon(Icons.auto_awesome), label: Text('AI 질문')),
               ],
               selected: {_mode},
               onSelectionChanged: (s) {
@@ -208,6 +213,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   _hits = [];
                   _aiPicks = [];
                   _aiKeywords = [];
+                  _answer = null;
                   _searched = null;
                 });
                 if (_mode == SearchMode.normal) _run();
@@ -216,6 +222,15 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           _familyFilter(),
           if (_busy) const LinearProgressIndicator(),
+          if (_step != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Row(children: [
+                const Icon(Icons.auto_awesome, size: 16),
+                const SizedBox(width: 8),
+                Expanded(child: Text(_step!, style: TextStyle(color: scheme.onSurfaceVariant))),
+              ]),
+            ),
           Expanded(
             child: FutureBuilder<SearchIndex>(
               future: _index,
@@ -270,9 +285,13 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.all(24),
         child: Text(
           _mode == SearchMode.ai
-              ? 'AI가 질문을 법령 용어로 바꿔 관련 조문을 찾아줍니다.\n'
-                  '예) "임원 퇴직금은 얼마까지 비용으로 인정돼?"\n\n'
-                  'AI 답이 틀릴 수 있으니 조문 원문을 꼭 확인하세요.'
+              ? 'AI가 질문을 이해해 관련 조문을 찾아 읽고, 조문을 근거로 답합니다.\n'
+                  '회계 용어로 물어봐도 세법 용어로 바꿔 찾습니다.\n\n'
+                  '예) 연금충당부채는 세법상 어떻게 처리돼?\n'
+                  '예) 임원 퇴직금은 얼마까지 비용으로 인정돼?\n'
+                  '예) 부가가치세법에서 간이과세자 기준은?\n\n'
+                  '위의 세법 선택으로 찾을 범위를 좁힐 수 있습니다.\n'
+                  'AI 답변은 틀릴 수 있으니 근거 조문 원문을 꼭 확인하세요.'
               : '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
                   '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
                   '조문 번호로도 찾을 수 있습니다.\n'
@@ -282,6 +301,7 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
     final children = <Widget>[];
+    if (_answer != null) children.add(_answerCard(_answer!, scheme));
     if (_aiKeywords.isNotEmpty) {
       children.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -297,7 +317,13 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ));
     }
-    if (_aiPicks.isNotEmpty) {
+    if (_answer != null) {
+      if (_aiPicks.isNotEmpty) {
+        children.add(_sectionHeader('근거 조문 ${_aiPicks.length}건', scheme));
+        children.addAll(_aiPicks.map((h) => _tile(h, scheme)));
+      }
+      if (_hits.isNotEmpty) children.add(_sectionHeader('AI가 함께 읽은 조문 ${_hits.length}건', scheme));
+    } else if (_aiPicks.isNotEmpty) {
       children.add(_sectionHeader('AI 추천 조문', scheme));
       children.addAll(_aiPicks.map((h) => _tile(h, scheme)));
       children.add(_sectionHeader('검색어가 들어간 조문 ${_hits.length}건', scheme));
@@ -315,6 +341,48 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     children.addAll(_hits.map((h) => _tile(h, scheme)));
     return ListView(children: children);
+  }
+
+  Widget _answerCard(String answer, ColorScheme scheme) {
+    final catalog = _repo.catalog;
+    // 답변 속 「법령명」 제○조 표기를 눌러 이동할 수 있게 한다
+    final ctx = LinkContext(
+      docId: answerDocId,
+      kind: '',
+      articleKey: '',
+      resolveName: (n) => catalog.docByName(n)?.id,
+      familyOf: (id) {
+        final m = catalog.docById(id);
+        final f = m == null ? null : catalog.familyOf(m);
+        return {for (final d in f?.docs ?? const []) d.kind: d.id};
+      },
+    );
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      color: scheme.secondaryContainer.withValues(alpha: 0.5),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: SelectionArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(Icons.auto_awesome, size: 18, color: scheme.primary),
+                const SizedBox(width: 6),
+                Text('AI 답변', style: TextStyle(fontWeight: FontWeight.bold, color: scheme.primary)),
+              ]),
+              const SizedBox(height: 10),
+              LawText(answer,
+                  linkContext: ctx,
+                  style: TextStyle(fontSize: 15.5, height: 1.65, color: scheme.onSurface)),
+              const SizedBox(height: 10),
+              Text('AI 답변은 틀릴 수 있습니다. 아래 근거 조문 원문을 꼭 확인하세요.',
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _sectionHeader(String text, ColorScheme scheme) => Container(
