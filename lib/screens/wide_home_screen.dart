@@ -277,7 +277,7 @@ class ReaderPane extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(doc.name, style: theme.textTheme.bodySmall),
-            Text(article.label),
+            Text(article.label.isEmpty ? article.title : article.label),
           ],
         ),
         actions: [

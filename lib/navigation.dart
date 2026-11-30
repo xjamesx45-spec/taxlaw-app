@@ -26,6 +26,7 @@ LinkContext makeLinkContext(LawDoc doc, Article article, {int? para, String? ite
       final f = m == null ? null : catalog.familyOf(m);
       return {for (final d in f?.docs ?? <DocMeta>[]) d.kind: d.id};
     },
+    standardDocId: (no) => catalog.docById('ksa_$no')?.id,
   );
 }
 
@@ -44,9 +45,14 @@ Future<void> openTarget(BuildContext context, LinkTarget target) async {
   final index = doc.indexOfKey(target.articleKey);
   if (index < 0) {
     messenger.showSnackBar(
-      SnackBar(content: Text('${doc.name}에서 해당 조문을 찾을 수 없습니다.')),
+      SnackBar(content: Text('${doc.name}에서 해당 ${doc.isKsa ? '문단' : '조문'}을 찾을 수 없습니다.')),
     );
     return;
+  }
+  // 회계감사기준 문단 링크("p15")는 그 문단을 강조한다
+  if (target.para == null && target.articleKey.startsWith('p')) {
+    final n = doc.articles[index].paragraphOrdinal(target.articleKey.substring(1));
+    if (n != null) target = LinkTarget(target.docId, target.articleKey, para: n);
   }
   if (reader != null) {
     // 오른쪽 본문 속 인용이면 왼쪽 목록도 따라가고, 왼쪽 AI 답변 속 인용이면 검색 화면을 그대로 둔다

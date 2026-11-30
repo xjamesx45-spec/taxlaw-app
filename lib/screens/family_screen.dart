@@ -40,6 +40,16 @@ class KindScreen extends StatelessWidget {
       body: ListView(
         children: [
           for (final d in family.docs)
+            // 회계감사기준: "감사기준서 200" + 기준서 제목
+            if (d.title.isNotEmpty)
+              ListTile(
+                title: Text(d.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(d.title),
+                enabled: d.file.isNotEmpty,
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(articleListRoute(d)),
+              )
+            else
             ListTile(
               title: Text(d.kind, style: const TextStyle(fontSize: 18)),
               subtitle: Text('${d.name}\n${docSubtitle(d)}'),

@@ -32,6 +32,7 @@ void main(List<String> args) {
         final ff = catalog.familyOf(catalog.docById(id)!)!;
         return {for (final d in ff.docs) d.kind: d.id};
       },
+      standardDocId: (no) => catalog.docById('ksa_$no')?.id,
     );
   }
 

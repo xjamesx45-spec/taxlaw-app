@@ -42,7 +42,7 @@ class _ArticleScreenState extends State<ArticleScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(doc.name, style: Theme.of(context).textTheme.bodySmall),
-            Text(article.label),
+            Text(article.label.isEmpty ? article.title : article.label),
           ],
         ),
         actions: [
@@ -184,6 +184,13 @@ class _ArticleViewState extends State<ArticleView> {
           ));
         }
       }
+    }
+    if (widget.doc.source.isNotEmpty) {
+      children.add(Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Text('출처: ${widget.doc.source}',
+            style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+      ));
     }
 
     return SingleChildScrollView(

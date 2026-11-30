@@ -325,4 +325,66 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await settings.resetFontSize();
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  Future<void> openStandard(WidgetTester tester, String name) async {
+    await tester.tap(find.text('회계감사기준'));
+    await tester.pumpAndSettle();
+    final item = find.text(name);
+    await tester.scrollUntilVisible(item, 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(item);
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('회계감사기준(폰): 기준서 목록 → 소제목 목록 → 본문, 문단 인용으로 이동', (tester) async {
+    await _pumpApp(tester, const Size(400, 850));
+    expect(find.text('회계감사기준'), findsOneWidget);
+    await tester.tap(find.text('회계감사기준'));
+    await tester.pumpAndSettle();
+    await _shot(tester, 'ksa_1_standards');
+    expect(find.text('감사기준서 200'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await openStandard(tester, '감사기준서 200');
+    expect(find.textContaining('출처: 한국공인회계사회'), findsOneWidget);
+    await _shot(tester, 'ksa_2_sections');
+
+    final item = find.text('전문가적 의구심').first;
+    await tester.scrollUntilVisible(item, 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsOneWidget);
+    expect(find.text('전문가적 의구심 (문단 15)'), findsOneWidget);
+    await _shot(tester, 'ksa_3_article');
+
+    await tester.tapOnText(find.textRange.ofSubstring('A21'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen, skipOffstage: false), findsNWidgets(2));
+    expect(find.textContaining('A21. '), findsOneWidget);
+    await _shot(tester, 'ksa_4_link');
+  });
+
+  testWidgets('회계감사기준(PC): 다른 기준서 인용을 누르면 왼쪽 목록도 그 기준서로', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await openStandard(tester, '감사기준서 200');
+    final item = find.text('재무제표의 작성(문단 4 참조)');
+    await tester.scrollUntilVisible(item, 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    final reader = ReaderScope.maybeOf(tester.element(find.byType(ReaderPane)))!;
+    expect(reader.current!.doc.name, '감사기준서 200');
+    await _shot(tester, 'ksa_pc_1');
+    await tester.ensureVisible(find.textContaining('감사기준서 210은'));
+    await tester.pumpAndSettle();
+    await tester.tapOnText(find.textRange.ofSubstring('감사기준서 210').first);
+    await tester.pumpAndSettle();
+    expect(reader.current!.doc.name, '감사기준서 210');
+    expect(find.descendant(of: find.byType(ArticleListScreen), matching: find.text('감사기준서 210')),
+        findsOneWidget); // 왼쪽 목록도 210으로
+    await _shot(tester, 'ksa_pc_2');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

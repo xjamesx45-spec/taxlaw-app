@@ -1,6 +1,6 @@
 # 세법 조문 앱 — 작업 메모
 
-개인용 안드로이드·Windows 데스크톱 앱(Flutter). 법인세법·소득세법·부가가치세법·상속세 및 증여세법과 각 시행령·시행규칙을 조문 단위로 보고, 조문 속 인용(제○조제○항)을 눌러 이동한다. 사용자는 세무·회계 실무자이고 한국어로 소통한다.
+개인용 안드로이드·Windows 데스크톱 앱(Flutter). 법인세법·소득세법·부가가치세법·상속세 및 증여세법과 각 시행령·시행규칙, 회계감사기준(감사기준서)을 조문·문단 단위로 보고, 조문 속 인용(제○조제○항)을 눌러 이동한다. 사용자는 세무·회계 실무자이고 한국어로 소통한다.
 
 ## 구조
 - `lib/` 앱
@@ -11,6 +11,10 @@
 - `tool/collect.dart` 법제처 Open API 수집기 → `assets/data/*.json`, `assets/data/img/*.img`
 - `tool/check.dart` 받은 데이터의 조문 구조·인용 링크 점검 (현재 인용 약 1.6만 개 중 99.8% 대상 존재)
 - `.github/workflows/update-laws.yml` 매주 월 06:00 KST 자동 수집 (Secret `LAW_OC`)
+- 회계감사기준: `tool/collect_ksa.dart`가 한국공인회계사회 게시판(boardId `acc0102`)의 "회계감사기준 전문[全文] (YYYY년 개정)" 첨부 Word를 받아 `assets/data/ksa_<번호>.json`과 catalog의 `audit` 묶음을 만든다. 글 번호(bltnNo)가 version. `.github/workflows/update-ksa.yml` 매월 1일 09:00 KST
+  - `tool/docx_reader.dart` Word 자동번호 계산. 규칙(시작 번호 재지정은 번호가 처음 쓰일 때 그 수준 이하에만 적용, 구역 나누기만 있는 빈 문단은 세지 않음, 번호가 줄어드는 원문 결함은 앞 번호+1)은 2026 전문의 목차 문단 범위·본문 상호 인용과 대조해 정했다. 표 안에 번호 문단이 있으면 2단 배치용 표로 보고 풀어서 읽는다
+  - 데이터: 소제목 하나 = Article(`label` "문단 15", `key` "s3", `keys` ["p15"]), 번호 문단 = Paragraph(`id` "15"/"A21"), (a)(i) = Item/SubItem, 보론 = Article(`keys` ["app1"]). 인용은 `linker.dart`의 `linkifyKsa` (LinkTarget 키 "p15", "pA21", "app1", 기준서 첫 화면은 "")
+  - 출처 표시(`source`)를 목록 위와 본문 끝에 보여 준다. 사용자가 비상업적 이용·출처 표시 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
 - `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다
 
 ## 깃에 없는 파일 (PC마다 직접 복사)
@@ -22,6 +26,7 @@
 ```
 dart tool/collect.dart            # 개정된 법령만 받기 (--force: 전부)
 dart tool/check.dart              # 데이터 점검 / dart tool/check.dart corp_decree 19-2
+dart run tool/collect_ksa.dart    # 회계감사기준 (새 전문만, --force, --file 전문.zip)
 flutter test
 flutter build apk --release --dart-define-from-file=tool/.app_secrets.json
 flutter build windows --release --dart-define-from-file=tool/.app_secrets.json   # → build\windows\x64\runner\Release\taxlaw_app.exe

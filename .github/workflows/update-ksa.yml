@@ -1,0 +1,34 @@
+# 매월 1일 아침(한국시간 09:00) 한국공인회계사회 게시판에 새 회계감사기준 전문이 올라왔는지 확인하고,
+# 새 전문이면 받아서 assets/data/ksa_*.json 과 catalog.json 을 저장소에 올린다.
+# 출처: 한국공인회계사회 회계감사기준 (kicpa.or.kr)
+name: 회계감사기준 업데이트
+on:
+  schedule:
+    - cron: '0 0 1 * *'
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: 회계감사기준 받기
+        run: dart run tool/collect_ksa.dart
+      - name: 바뀐 것이 있으면 올리기
+        run: |
+          if [ -n "$(git status --porcelain -- assets/data)" ]; then
+            git config user.name "law-update-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add assets/data
+            git commit -m "회계감사기준 데이터 업데이트 $(date +%Y-%m-%d)"
+            git pull --rebase
+            git push
+          fi

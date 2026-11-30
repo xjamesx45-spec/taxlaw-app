@@ -61,13 +61,16 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(meta.name),
-        bottom: meta.effectiveDate.isEmpty
+        bottom: meta.effectiveDate.isEmpty && meta.title.isEmpty
             ? null
             : PreferredSize(
                 preferredSize: const Size.fromHeight(20),
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text('시행 ${formatDate(meta.effectiveDate)}',
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Text(
+                      meta.title.isNotEmpty ? meta.title : '시행 ${formatDate(meta.effectiveDate)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
               ),
@@ -84,6 +87,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
           return Column(
             children: [
               if (meta.sample) const SampleBanner(),
+              if (doc.source.isNotEmpty) SourceNote(doc.source),
               Expanded(child: _list(context, doc)),
             ],
           );
@@ -124,10 +128,14 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
           dense: true,
           selected: selected,
           selectedTileColor: theme.colorScheme.secondaryContainer.withValues(alpha: 0.6),
-          title: Text.rich(TextSpan(children: [
-            TextSpan(text: a.label, style: const TextStyle(fontWeight: FontWeight.bold)),
-            if (a.title.isNotEmpty) TextSpan(text: '  ${a.title}'),
-          ]), style: const TextStyle(fontSize: 16)),
+          // 회계감사기준: 소제목이 먼저, 문단 번호는 아래에 작게
+          title: doc.isKsa
+              ? Text(a.title.isEmpty ? a.label : a.title, style: const TextStyle(fontSize: 16))
+              : Text.rich(TextSpan(children: [
+                  TextSpan(text: a.label, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (a.title.isNotEmpty) TextSpan(text: '  ${a.title}'),
+                ]), style: const TextStyle(fontSize: 16)),
+          subtitle: doc.isKsa && a.title.isNotEmpty && a.label.isNotEmpty ? Text(a.label) : null,
           onTap: () => reader != null
               ? reader.open(doc, index)
               : Navigator.of(context).push(MaterialPageRoute(
@@ -135,6 +143,24 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                 )),
         );
       },
+    );
+  }
+}
+
+/// 출처 표시 (회계감사기준)
+class SourceNote extends StatelessWidget {
+  final String source;
+  const SourceNote(this.source, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: scheme.surfaceContainerLow,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Text('출처: $source',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
     );
   }
 }

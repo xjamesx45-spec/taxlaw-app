@@ -84,7 +84,12 @@ class LawFamily {
   factory LawFamily.fromJson(Map<String, dynamic> j, String groupId) {
     final id = j['id'] as String;
     final docs = [for (final d in (j['docs'] as List? ?? [])) DocMeta.fromJson(d, id)];
-    docs.sort((a, b) => kindOrder.indexOf(a.kind).compareTo(kindOrder.indexOf(b.kind)));
+    // 법 → 시행령 → 시행규칙 순. 같은 kind(감사기준서 등)는 파일에 적힌 순서를 지킨다 (Dart sort는 안정 정렬이 아님)
+    final order = {for (var i = 0; i < docs.length; i++) docs[i]: i};
+    docs.sort((a, b) {
+      final c = kindOrder.indexOf(a.kind).compareTo(kindOrder.indexOf(b.kind));
+      return c != 0 ? c : order[a]!.compareTo(order[b]!);
+    });
     return LawFamily(id: id, name: j['name'] as String, docs: docs);
   }
 
@@ -111,6 +116,7 @@ class DocMeta {
   final String version; // 법령일련번호(MST). 바뀌면 개정된 것
   final String effectiveDate; // 시행일자 yyyymmdd
   final bool sample;
+  final String title; // 회계감사기준: 기준서 제목 (name은 "감사기준서 200")
 
   DocMeta({
     required this.id,
@@ -121,6 +127,7 @@ class DocMeta {
     required this.version,
     required this.effectiveDate,
     required this.sample,
+    this.title = '',
   });
 
   factory DocMeta.fromJson(Map<String, dynamic> j, String family) => DocMeta(
@@ -132,6 +139,7 @@ class DocMeta {
         version: (j['version'] ?? '') as String,
         effectiveDate: (j['effectiveDate'] ?? '') as String,
         sample: (j['sample'] ?? false) as bool,
+        title: (j['title'] ?? '') as String,
       );
 
   Map<String, dynamic> toJson() => {
@@ -142,8 +150,12 @@ class DocMeta {
         'version': version,
         'effectiveDate': effectiveDate,
         if (sample) 'sample': true,
+        if (title.isNotEmpty) 'title': title,
       };
 }
+
+/// 회계감사기준(감사기준서) 문서의 kind
+const ksaKind = '감사기준서';
 
 /// 한 법령 문서(예: 법인세법 시행령)의 본문
 class LawDoc {
@@ -152,6 +164,8 @@ class LawDoc {
   final String kind;
   final String effectiveDate;
   final String promulgationDate;
+  final String title; // 회계감사기준: 기준서 제목
+  final String source; // 출처 표시 (회계감사기준)
   final List<Object> units; // Heading 또는 Article
   final List<Article> articles;
   final Map<String, int> _index;
@@ -163,10 +177,15 @@ class LawDoc {
     required this.effectiveDate,
     required this.promulgationDate,
     required this.units,
+    this.title = '',
+    this.source = '',
   })  : articles = units.whereType<Article>().toList(),
         _index = {} {
     for (var i = 0; i < articles.length; i++) {
       _index[articles[i].key] = i;
+      for (final k in articles[i].keys) {
+        _index.putIfAbsent(k, () => i);
+      }
     }
   }
 
@@ -176,14 +195,19 @@ class LawDoc {
         kind: j['kind'] as String,
         effectiveDate: (j['effectiveDate'] ?? '') as String,
         promulgationDate: (j['promulgationDate'] ?? '') as String,
+        title: (j['title'] ?? '') as String,
+        source: (j['source'] ?? '') as String,
         units: [
           for (final u in (j['units'] as List? ?? []))
             if (u['type'] == 'heading') Heading(u['text'] as String) else Article.fromJson(u),
         ],
       );
 
-  /// 조문 키("19", "19-2")로 위치를 찾는다. 없으면 -1.
-  int indexOfKey(String key) => _index[key] ?? -1;
+  bool get isKsa => kind == ksaKind;
+
+  /// 조문 키("19", "19-2")로 위치를 찾는다. 회계감사기준은 문단 키("p15", "pA21")·보론 키("app1")도 된다.
+  /// 빈 키는 첫 조문. 없으면 -1.
+  int indexOfKey(String key) => key.isEmpty ? (articles.isEmpty ? -1 : 0) : _index[key] ?? -1;
 }
 
 class Heading {
@@ -198,25 +222,50 @@ class Article {
   final String body; // 항이 없는 조문의 본문, 또는 "다음 각 호와 같다" 같은 머리말
   final List<Paragraph> paragraphs;
 
+  /// 회계감사기준: 목록에 보일 이름("문단 1-2", "보론 1")과 위치 키("s3"), 문단 키("p15", "pA21") 등
+  final String? customLabel;
+  final String? customKey;
+  final List<String> keys;
+
   Article({
     required this.no,
     required this.branch,
     required this.title,
     required this.body,
     required this.paragraphs,
+    this.customLabel,
+    this.customKey,
+    this.keys = const [],
   });
 
   factory Article.fromJson(Map<String, dynamic> j) => Article(
-        no: j['no'] as int,
+        no: (j['no'] ?? 0) as int,
         branch: (j['branch'] ?? 0) as int,
         title: (j['title'] ?? '') as String,
         body: (j['body'] ?? '') as String,
         paragraphs: [for (final p in (j['paragraphs'] as List? ?? [])) Paragraph.fromJson(p)],
+        customLabel: j['label'] as String?,
+        customKey: j['key'] as String?,
+        keys: [for (final k in (j['keys'] as List? ?? [])) k as String],
       );
 
-  String get key => articleKey(no, branch);
-  String get label => branch > 0 ? '제$no조의$branch' : '제$no조';
-  String get heading => title.isEmpty ? label : '$label($title)';
+  String get key => customKey ?? articleKey(no, branch);
+  String get label => customLabel ?? (branch > 0 ? '제$no조의$branch' : '제$no조');
+  String get heading {
+    if (customLabel != null) {
+      if (title.isEmpty) return label;
+      return label.isEmpty ? title : '$title ($label)';
+    }
+    return title.isEmpty ? label : '$label($title)';
+  }
+
+  /// 회계감사기준 문단 id("15", "A21")가 있는 항의 순번(Paragraph.n). 없으면 null
+  int? paragraphOrdinal(String id) {
+    for (final p in paragraphs) {
+      if (p.id == id) return p.n;
+    }
+    return null;
+  }
 }
 
 String articleKey(int no, int branch) => branch > 0 ? '$no-$branch' : '$no';
@@ -225,13 +274,15 @@ class Paragraph {
   final int? n; // ① → 1. 번호 없는 항이면 null
   final String text;
   final List<Item> items;
+  final String? id; // 회계감사기준 문단 번호 ("15", "A21")
 
-  Paragraph({required this.n, required this.text, required this.items});
+  Paragraph({required this.n, required this.text, required this.items, this.id});
 
   factory Paragraph.fromJson(Map<String, dynamic> j) => Paragraph(
         n: j['n'] as int?,
         text: (j['text'] ?? '') as String,
         items: [for (final i in (j['items'] as List? ?? [])) Item.fromJson(i)],
+        id: j['id'] as String?,
       );
 }
 

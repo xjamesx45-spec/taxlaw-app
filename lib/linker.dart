@@ -56,6 +56,9 @@ class LinkContext {
   /// 문서 id → 그 법령군의 {kind: docId}
   final Map<String, String> Function(String docId) familyOf;
 
+  /// 회계감사기준: 감사기준서 번호("315") → 문서 id (앱에 없으면 null)
+  final String? Function(String no)? standardDocId;
+
   const LinkContext({
     required this.docId,
     required this.kind,
@@ -67,7 +70,95 @@ class LinkContext {
     this.ruleId,
     required this.resolveName,
     required this.familyOf,
+    this.standardDocId,
   });
+}
+
+/// 회계감사기준 문서의 kind (models.dart의 ksaKind와 같다)
+const ksaDocKind = '감사기준서';
+
+// ── 회계감사기준 인용: "감사기준서 315", "감사기준서 315 문단 12", "문단 A12-A13", "문단 9, 12(g), 17", "보론 1"
+final _ksaRe = RegExp(r'감사기준서\s*(\d{3,4})|문단\s*(?=A?\d)|보론\s*(\d+)');
+final _ksaNumRe = RegExp(r'(A?)(\d+)((?:\([a-zivx가-힣]{1,4}\))*)');
+final _ksaRangeRe = RegExp(r'\s*[-–~]\s*');
+final _ksaJoinRe = RegExp(r'\s*(?:,|및|또는|과|와|그리고|부터|에서)\s*(?:문단\s*)?');
+final _ksaFollowRe = RegExp(
+    r'\s*(?:(?:“[^”]{1,80}”|"[^"]{1,80}"|「[^」]{1,80}」)\s*[-–—:]?\s*)?(?:의\s*)?(?:(문단\s*)(?=A?\d)|보론\s*(\d+))');
+
+/// 회계감사기준 본문을 일반 글자 / 링크 조각으로 나눈다.
+/// 문단 링크는 LinkTarget(문서, "p15" / "pA21"), 기준서 링크는 (문서, ""), 보론 링크는 (문서, "app1").
+List<Segment> linkifyKsa(String text, LinkContext ctx) {
+  final out = <Segment>[];
+  var pos = 0; // 여기까지는 처리함
+  void plain(int end) {
+    if (end > pos) out.add(PlainSeg(text.substring(pos, end)));
+    pos = end;
+  }
+
+  void link(int start, int end, LinkTarget t) {
+    plain(start);
+    out.add(LinkSeg(text.substring(start, end), t));
+    pos = end;
+  }
+
+  /// start 위치부터 문단 번호 나열을 읽어 링크한다. 끝난 위치를 돌려준다.
+  int paragraphs(int start, String docId) {
+    var i = start;
+    String? prefix; // "A12-13"처럼 뒤 번호에 A가 빠진 경우
+    while (true) {
+      final m = _ksaNumRe.matchAsPrefix(text, i);
+      if (m == null) break;
+      // "제5조", "3개" 같은 다른 숫자는 문단이 아니다
+      final after = m.end < text.length ? text[m.end] : '';
+      if (after == '조' || after == '항' || after == '호' || after == '개' || after == '년') break;
+      final a = m[1]!.isNotEmpty ? 'A' : (prefix ?? '');
+      prefix = a;
+      link(m.start, m.end, LinkTarget(docId, 'p$a${m[2]}'));
+      i = m.end;
+      final range = _ksaRangeRe.matchAsPrefix(text, i);
+      if (range != null && _ksaNumRe.matchAsPrefix(text, range.end) != null) {
+        i = range.end;
+        continue;
+      }
+      final join = _ksaJoinRe.matchAsPrefix(text, i);
+      if (join != null && _ksaNumRe.matchAsPrefix(text, join.end) != null) {
+        i = join.end;
+        prefix = null;
+        continue;
+      }
+      break;
+    }
+    return i;
+  }
+
+  for (final m in _ksaRe.allMatches(text)) {
+    if (m.start < pos) continue;
+    final no = m[1];
+    if (no != null) {
+      // 감사기준서 315 [의] [문단 12 | 보론 1]
+      final docId = ctx.standardDocId?.call(no);
+      if (docId == null) continue;
+      link(m.start, m.end, LinkTarget(docId, ''));
+      // 바로 뒤의 문단·보론은 그 기준서 것. "감사기준서 330 “제목” - 문단 28" 형식도 포함
+      final follow = _ksaFollowRe.matchAsPrefix(text, m.end);
+      if (follow != null) {
+        if (follow[1] != null) {
+          pos = paragraphs(follow.end, docId);
+        } else {
+          link(follow.start, follow.end, LinkTarget(docId, 'app${follow[2]}'));
+        }
+      }
+      continue;
+    }
+    final app = m[2];
+    if (app != null) {
+      link(m.start, m.end, LinkTarget(ctx.docId, 'app$app'));
+      continue;
+    }
+    paragraphs(m.end, ctx.docId);
+  }
+  plain(text.length);
+  return _merge(out);
 }
 
 final _noteRe = RegExp(
@@ -104,6 +195,7 @@ String _strip(String s) => s.replaceAll(RegExp(r'\s'), '');
 
 /// 텍스트를 일반 글자 / 개정표시 / 링크 조각으로 나눈다.
 List<Segment> linkify(String text, LinkContext ctx) {
+  if (ctx.kind == ksaDocKind) return linkifyKsa(text, ctx);
   final out = <Segment>[];
   var pos = 0;
   for (final m in _noteRe.allMatches(text)) {

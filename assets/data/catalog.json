@@ -125,7 +125,343 @@
           ]
         }
       ]
+    },
+    {
+      "id": "audit",
+      "name": "회계감사기준",
+      "laws": [
+        {
+          "id": "ksa",
+          "name": "회계감사기준",
+          "docs": [
+            {
+              "id": "ksa_200",
+              "kind": "감사기준서",
+              "name": "감사기준서 200",
+              "title": "독립된 감사인의 전반적인 목적 및 감사기준에 따른 감사의 수행",
+              "file": "ksa_200.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_210",
+              "kind": "감사기준서",
+              "name": "감사기준서 210",
+              "title": "감사업무 조건의 합의",
+              "file": "ksa_210.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_220",
+              "kind": "감사기준서",
+              "name": "감사기준서 220",
+              "title": "재무제표감사의 품질관리",
+              "file": "ksa_220.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_230",
+              "kind": "감사기준서",
+              "name": "감사기준서 230",
+              "title": "감사문서",
+              "file": "ksa_230.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_240",
+              "kind": "감사기준서",
+              "name": "감사기준서 240",
+              "title": "재무제표감사에서 부정에 관한 감사인의 책임",
+              "file": "ksa_240.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_250",
+              "kind": "감사기준서",
+              "name": "감사기준서 250",
+              "title": "재무제표감사에서 법률과 규정의 고려",
+              "file": "ksa_250.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_260",
+              "kind": "감사기준서",
+              "name": "감사기준서 260",
+              "title": "지배기구와의 커뮤니케이션",
+              "file": "ksa_260.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_265",
+              "kind": "감사기준서",
+              "name": "감사기준서 265",
+              "title": "내부통제 미비점에 대한 지배기구와 경영진과의 커뮤니케이션",
+              "file": "ksa_265.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_300",
+              "kind": "감사기준서",
+              "name": "감사기준서 300",
+              "title": "재무제표감사의 계획수립",
+              "file": "ksa_300.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_315",
+              "kind": "감사기준서",
+              "name": "감사기준서 315",
+              "title": "중요왜곡표시위험의 식별과 평가",
+              "file": "ksa_315.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_320",
+              "kind": "감사기준서",
+              "name": "감사기준서 320",
+              "title": "감사의 계획수립과 수행에 있어서의 중요성",
+              "file": "ksa_320.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_330",
+              "kind": "감사기준서",
+              "name": "감사기준서 330",
+              "title": "평가된 위험에 대한 감사인의 대응",
+              "file": "ksa_330.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_402",
+              "kind": "감사기준서",
+              "name": "감사기준서 402",
+              "title": "서비스조직을 이용하는 기업에 관한 감사 고려사항",
+              "file": "ksa_402.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_450",
+              "kind": "감사기준서",
+              "name": "감사기준서 450",
+              "title": "감사 중 식별된 왜곡표시의 평가",
+              "file": "ksa_450.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_500",
+              "kind": "감사기준서",
+              "name": "감사기준서 500",
+              "title": "감사증거",
+              "file": "ksa_500.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_501",
+              "kind": "감사기준서",
+              "name": "감사기준서 501",
+              "title": "감사증거-특정 항목에 대한 구체적인 고려사항",
+              "file": "ksa_501.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_505",
+              "kind": "감사기준서",
+              "name": "감사기준서 505",
+              "title": "외부조회",
+              "file": "ksa_505.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_510",
+              "kind": "감사기준서",
+              "name": "감사기준서 510",
+              "title": "초도감사-기초잔액",
+              "file": "ksa_510.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_520",
+              "kind": "감사기준서",
+              "name": "감사기준서 520",
+              "title": "분석적절차",
+              "file": "ksa_520.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_530",
+              "kind": "감사기준서",
+              "name": "감사기준서 530",
+              "title": "표본감사",
+              "file": "ksa_530.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_540",
+              "kind": "감사기준서",
+              "name": "감사기준서 540",
+              "title": "회계추정치와 관련 공시에 대한 감사",
+              "file": "ksa_540.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_550",
+              "kind": "감사기준서",
+              "name": "감사기준서 550",
+              "title": "특수관계자",
+              "file": "ksa_550.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_560",
+              "kind": "감사기준서",
+              "name": "감사기준서 560",
+              "title": "후속사건",
+              "file": "ksa_560.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_570",
+              "kind": "감사기준서",
+              "name": "감사기준서 570",
+              "title": "계속기업",
+              "file": "ksa_570.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_580",
+              "kind": "감사기준서",
+              "name": "감사기준서 580",
+              "title": "서면진술",
+              "file": "ksa_580.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_600",
+              "kind": "감사기준서",
+              "name": "감사기준서 600",
+              "title": "그룹재무제표 감사 – 부문감사인이 수행한 업무 등 특별 고려사항",
+              "file": "ksa_600.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_610",
+              "kind": "감사기준서",
+              "name": "감사기준서 610",
+              "title": "내부감사인이 수행한 업무의 활용",
+              "file": "ksa_610.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_620",
+              "kind": "감사기준서",
+              "name": "감사기준서 620",
+              "title": "감사인측 전문가가 수행한 업무의 활용",
+              "file": "ksa_620.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_700",
+              "kind": "감사기준서",
+              "name": "감사기준서 700",
+              "title": "재무제표에 대한 의견형성과 보고",
+              "file": "ksa_700.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_701",
+              "kind": "감사기준서",
+              "name": "감사기준서 701",
+              "title": "감사보고서 핵심감사사항 커뮤니케이션",
+              "file": "ksa_701.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_705",
+              "kind": "감사기준서",
+              "name": "감사기준서 705",
+              "title": "감사의견의 변형",
+              "file": "ksa_705.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_706",
+              "kind": "감사기준서",
+              "name": "감사기준서 706",
+              "title": "감사보고서의 강조사항문단과 기타사항문단",
+              "file": "ksa_706.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_710",
+              "kind": "감사기준서",
+              "name": "감사기준서 710",
+              "title": "비교정보 – 대응수치 및 비교재무제표",
+              "file": "ksa_710.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_720",
+              "kind": "감사기준서",
+              "name": "감사기준서 720",
+              "title": "기타정보에 관한 감사인의 책임",
+              "file": "ksa_720.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_1100",
+              "kind": "감사기준서",
+              "name": "감사기준서 1100",
+              "title": "내부회계관리제도의 감사",
+              "file": "ksa_1100.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            },
+            {
+              "id": "ksa_1200",
+              "kind": "감사기준서",
+              "name": "감사기준서 1200",
+              "title": "소규모기업 재무제표에 대한 감사",
+              "file": "ksa_1200.json",
+              "version": "11786004332051",
+              "effectiveDate": ""
+            }
+          ]
+        }
+      ]
     }
   ],
-  "updatedAt": "2026.11.30"
+  "updatedAt": "2026.12.01"
 }

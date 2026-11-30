@@ -77,6 +77,12 @@ Future<void> main(List<String> args) async {
   }
   client.close();
 
+  // laws.json에 없는 묶음(예: collect_ksa.dart가 넣은 회계감사기준)은 그대로 둔다
+  final ids = {for (final g in config['groups']) g['id']};
+  for (final g in (old['groups'] as List? ?? [])) {
+    if (!ids.contains(g['id'])) config['groups'].add(g);
+  }
+
   final now = DateTime.now();
   config['updatedAt'] = changed > 0 || old['updatedAt'] == null
       ? '${now.year}.${_two(now.month)}.${_two(now.day)}'
