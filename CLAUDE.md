@@ -34,5 +34,10 @@ flutter build windows --release --dart-define-from-file=tool/.app_secrets.json  
 - Windows 빌드에는 Visual Studio("C++를 사용한 데스크톱 개발")와 Windows 개발자 모드가 필요하다
 - `windows/runner/*.cpp`에는 한글을 직접 쓰지 말 것 (MSVC가 코드 페이지 949로 읽어 경고→빌드 실패). 창 제목은 `\uXXXX`로 이스케이프
 
+## 원격 작업 (폰에서 Remote Control)
+- 사용자가 폰으로 세션을 볼 때는 결과물(스크린샷, APK)을 `SendUserFile`로 보낸다. PC 화면 변경은 위젯 테스트로 PNG를 만들어 보여 준다
+- APK에는 `AI_SEARCH_TOKEN`이 들어 있으므로 GitHub Releases 등 공개된 곳에 올리지 않는다
+- 진행 중인 PC 모드 작업: `docs/pc-mode.md`
+
 ## 다음 후보 기능
 역참조(이 조문을 인용하는 시행령·시행규칙), 즐겨찾기·메모, 개정 알림·신구 비교, 별표·서식, 기본통칙·예규·심판례, 플레이스토어 내부 테스트 배포
