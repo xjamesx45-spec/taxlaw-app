@@ -1,0 +1,360 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../ai_search.dart';
+import '../linker.dart';
+import '../repository.dart';
+import '../search.dart';
+import 'article_screen.dart';
+
+enum SearchMode { normal, ai }
+
+/// 검색 화면: 일반 검색(폰 안, 무료) / AI 검색(Gemini가 검색어를 만들어 줌)
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  final _controller = TextEditingController();
+  final _repo = LawRepository.instance;
+  late final Future<SearchIndex> _index = _repo.searchIndex();
+
+  SearchMode _mode = SearchMode.normal;
+  String? _family; // null = 전체 세법
+  Timer? _debounce;
+  bool _busy = false;
+
+  // 결과
+  List<SearchHit> _hits = [];
+  List<SearchHit> _aiPicks = [];
+  List<String> _aiKeywords = [];
+  List<TermGroup> _groups = [];
+  bool _partial = false; // 모든 단어가 들어간 조문이 없어 일부만 일치하는 결과
+  String? _searched;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Set<String>? get _docIds {
+    if (_family == null) return null;
+    for (final g in _repo.catalog.groups) {
+      for (final l in g.laws) {
+        if (l.id == _family) return {for (final d in l.docs) d.id};
+      }
+    }
+    return null;
+  }
+
+  void _onChanged(String _) {
+    if (_mode != SearchMode.normal) return;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), _run);
+  }
+
+  Future<void> _run() async {
+    final q = _controller.text.trim();
+    if (q.isEmpty) {
+      setState(() {
+        _hits = [];
+        _aiPicks = [];
+        _aiKeywords = [];
+        _searched = null;
+      });
+      return;
+    }
+    if (_mode == SearchMode.ai) return _runAi(q);
+    final index = await _index;
+    final groups = parseQuery(q);
+    final numberHits = index.articleNumberHits(q, docIds: _docIds);
+    var hits = index.search(groups, docIds: _docIds);
+    var partial = false;
+    if (hits.isEmpty && groups.length > 1) {
+      hits = index.search(groups, requireAll: false, docIds: _docIds);
+      partial = hits.isNotEmpty;
+    }
+    if (!mounted) return;
+    setState(() {
+      _groups = groups;
+      _hits = [...numberHits, ...hits];
+      _partial = partial;
+      _aiPicks = [];
+      _aiKeywords = [];
+      _searched = q;
+    });
+  }
+
+  Future<void> _runAi(String q) async {
+    FocusScope.of(context).unfocus();
+    setState(() => _busy = true);
+    try {
+      final index = await _index;
+      final s = await askAi(q);
+      final picks = <SearchHit>[];
+      for (final name in s.articles) {
+        final r = resolveArticleName(name, _repo.catalog);
+        if (r == null) continue;
+        final ids = _docIds;
+        if (ids != null && !ids.contains(r.$1)) continue;
+        final doc = index.docs.where((d) => d.id == r.$1).firstOrNull;
+        final i = doc?.indexOfKey(r.$2) ?? -1;
+        if (doc == null || i < 0) continue; // AI가 없는 조문을 지어낸 경우는 버린다
+        if (picks.any((p) => p.doc.id == doc.id && p.articleIndex == i)) continue;
+        final a = doc.articles[i];
+        picks.add(SearchHit(
+          doc: doc,
+          articleIndex: i,
+          para: null,
+          item: null,
+          snippet: a.body.isNotEmpty
+              ? a.body
+              : (a.paragraphs.isNotEmpty ? a.paragraphs.first.text : ''),
+          score: 0,
+          matchedGroups: 0,
+        ));
+      }
+      final groups = [for (final k in s.keywords) termGroup(k)];
+      final hits = index.search(groups, requireAll: false, docIds: _docIds, limit: 100);
+      if (!mounted) return;
+      setState(() {
+        _groups = groups;
+        _aiKeywords = s.keywords;
+        _aiPicks = picks;
+        _hits = hits;
+        _partial = false;
+        _searched = q;
+      });
+    } on AiSearchException catch (e) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('AI 검색'),
+          content: Text(e.message),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('확인'))],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _open(SearchHit h) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ArticleScreen(
+        doc: h.doc,
+        initialIndex: h.articleIndex,
+        highlight: h.para != null || h.item != null
+            ? LinkTarget(h.doc.id, h.article.key, para: h.para, item: h.item)
+            : null,
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final ai = _mode == SearchMode.ai;
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: TextField(
+          controller: _controller,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          onChanged: _onChanged,
+          onSubmitted: (_) => _run(),
+          decoration: InputDecoration(
+            hintText: ai ? '질문을 입력 (예: 임원 퇴직금 한도)' : '단어 또는 조문 번호 (예: 대손금, 19의2)',
+            border: InputBorder.none,
+          ),
+        ),
+        actions: [
+          if (_controller.text.isNotEmpty)
+            IconButton(
+              tooltip: '지우기',
+              icon: const Icon(Icons.clear),
+              onPressed: () {
+                _controller.clear();
+                _run();
+                setState(() {});
+              },
+            ),
+          IconButton(tooltip: '검색', icon: const Icon(Icons.search), onPressed: _run),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: SegmentedButton<SearchMode>(
+              segments: const [
+                ButtonSegment(
+                    value: SearchMode.normal, icon: Icon(Icons.search), label: Text('일반 검색')),
+                ButtonSegment(
+                    value: SearchMode.ai, icon: Icon(Icons.auto_awesome), label: Text('AI 검색')),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (s) {
+                setState(() {
+                  _mode = s.first;
+                  _hits = [];
+                  _aiPicks = [];
+                  _aiKeywords = [];
+                  _searched = null;
+                });
+                if (_mode == SearchMode.normal) _run();
+              },
+            ),
+          ),
+          _familyFilter(),
+          if (_busy) const LinearProgressIndicator(),
+          Expanded(
+            child: FutureBuilder<SearchIndex>(
+              future: _index,
+              builder: (context, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return const Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 12),
+                      Text('법령을 불러오는 중…'),
+                    ]),
+                  );
+                }
+                if (snap.hasError) return Center(child: Text('불러오기 실패: ${snap.error}'));
+                return _results(scheme);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _familyFilter() {
+    final laws = [for (final g in _repo.catalog.groups) ...g.laws];
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          for (final l in [null, ...laws])
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                label: Text(l?.name ?? '전체'),
+                selected: _family == l?.id,
+                onSelected: (_) {
+                  setState(() => _family = l?.id);
+                  if (_mode == SearchMode.normal) _run();
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _results(ColorScheme scheme) {
+    if (_searched == null) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          _mode == SearchMode.ai
+              ? 'AI가 질문을 법령 용어로 바꿔 관련 조문을 찾아줍니다.\n'
+                  '예) "임원 퇴직금은 얼마까지 비용으로 인정돼?"\n\n'
+                  'AI 답이 틀릴 수 있으니 조문 원문을 꼭 확인하세요.'
+              : '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
+                  '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
+                  '조문 번호로도 찾을 수 있습니다.\n'
+                  '예) 19의2, 시행령 44, 법인세법 시행규칙 10조',
+          style: TextStyle(color: scheme.onSurfaceVariant, height: 1.6),
+        ),
+      );
+    }
+    final children = <Widget>[];
+    if (_aiKeywords.isNotEmpty) {
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('AI 검색어', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+            for (final k in _aiKeywords)
+              Chip(label: Text(k), visualDensity: VisualDensity.compact),
+          ],
+        ),
+      ));
+    }
+    if (_aiPicks.isNotEmpty) {
+      children.add(_sectionHeader('AI 추천 조문', scheme));
+      children.addAll(_aiPicks.map((h) => _tile(h, scheme)));
+      children.add(_sectionHeader('검색어가 들어간 조문 ${_hits.length}건', scheme));
+    } else {
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Text(
+          _hits.isEmpty
+              ? '검색 결과가 없습니다.'
+              : '${_hits.length}건${_hits.length >= 200 ? ' 이상' : ''}'
+                  '${_partial ? ' · 모든 단어가 들어간 조문이 없어 일부 단어만 일치하는 결과입니다' : ''}',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+        ),
+      ));
+    }
+    children.addAll(_hits.map((h) => _tile(h, scheme)));
+    return ListView(children: children);
+  }
+
+  Widget _sectionHeader(String text, ColorScheme scheme) => Container(
+        color: scheme.surfaceContainerHighest,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Text(text, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+      );
+
+  Widget _tile(SearchHit h, ColorScheme scheme) {
+    final a = h.article;
+    return ListTile(
+      onTap: () => _open(h),
+      title: Text.rich(TextSpan(children: [
+        TextSpan(text: '${h.doc.name} ', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+        TextSpan(text: a.label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        if (a.title.isNotEmpty) TextSpan(text: ' ${a.title}'),
+      ])),
+      subtitle: _highlighted(h.snippet, scheme),
+    );
+  }
+
+  Widget _highlighted(String text, ColorScheme scheme) {
+    final alts = _groups.expand((g) => g).toList();
+    if (alts.isEmpty) return Text(text, maxLines: 3, overflow: TextOverflow.ellipsis);
+    final re = spacedPattern(alts);
+    final spans = <TextSpan>[];
+    var pos = 0;
+    for (final m in re.allMatches(text)) {
+      if (m.start > pos) spans.add(TextSpan(text: text.substring(pos, m.start)));
+      spans.add(TextSpan(
+        text: m.group(0),
+        style: TextStyle(
+          backgroundColor: scheme.tertiaryContainer,
+          color: scheme.onTertiaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+      pos = m.end;
+    }
+    if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
+    return Text.rich(TextSpan(children: spans), maxLines: 3, overflow: TextOverflow.ellipsis);
+  }
+}

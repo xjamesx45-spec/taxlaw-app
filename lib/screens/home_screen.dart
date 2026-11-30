@@ -4,6 +4,7 @@ import '../models.dart';
 import '../repository.dart';
 import '../settings.dart';
 import 'family_screen.dart';
+import 'search_screen.dart';
 
 /// 첫 화면: 세법 (나중에 회계감사기준, IFRS 추가)
 class HomeScreen extends StatefulWidget {
@@ -65,6 +66,27 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: ListView(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(28),
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const SearchScreen())),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.search),
+                  const SizedBox(width: 12),
+                  Text('조문 검색 · AI 검색',
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                ]),
+              ),
+            ),
+          ),
           for (final g in catalog.groups)
             ListTile(
               leading: const Icon(Icons.menu_book_outlined),

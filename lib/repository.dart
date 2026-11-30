@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'config.dart';
 import 'models.dart';
+import 'search.dart';
 
 /// 법령 데이터 보관소.
 /// 1) 폰에 받아둔 최신 데이터 → 2) 앱에 들어 있는 데이터 순서로 읽는다.
@@ -18,6 +19,17 @@ class LawRepository {
   late Directory _dir;
   late Catalog catalog;
   final _docs = <String, LawDoc>{};
+  Future<SearchIndex>? _index;
+
+  /// 전체 법령 검색 색인 (처음 한 번만 만든다. 법령이 업데이트되면 다시 만든다)
+  Future<SearchIndex> searchIndex() => _index ??= () async {
+        final docs = <LawDoc>[];
+        for (final m in catalog.allDocs) {
+          final d = await loadDoc(m.id);
+          if (d != null) docs.add(d);
+        }
+        return SearchIndex(docs);
+      }();
 
   Future<void> init() async {
     final base = await getApplicationSupportDirectory();
@@ -97,6 +109,7 @@ class LawRepository {
 
     await _cacheFile('catalog.json').writeAsString(remoteText);
     catalog = remote;
+    if (updated.isNotEmpty) _index = null;
     return updated;
   }
 }
