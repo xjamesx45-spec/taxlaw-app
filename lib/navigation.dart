@@ -27,6 +27,7 @@ LinkContext makeLinkContext(LawDoc doc, Article article, {int? para, String? ite
       return {for (final d in f?.docs ?? <DocMeta>[]) d.kind: d.id};
     },
     standardDocId: (no) => catalog.docById('ksa_$no')?.id,
+    existingDocId: (id) => catalog.docById(id)?.id,
   );
 }
 
@@ -45,7 +46,7 @@ Future<void> openTarget(BuildContext context, LinkTarget target) async {
   final index = doc.indexOfKey(target.articleKey);
   if (index < 0) {
     messenger.showSnackBar(
-      SnackBar(content: Text('${doc.name}에서 해당 ${doc.isKsa ? '문단' : '조문'}을 찾을 수 없습니다.')),
+      SnackBar(content: Text('${doc.name}에서 해당 ${doc.isStandard ? '문단' : '조문'}을 찾을 수 없습니다.')),
     );
     return;
   }

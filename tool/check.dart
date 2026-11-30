@@ -33,6 +33,7 @@ void main(List<String> args) {
         return {for (final d in ff.docs) d.kind: d.id};
       },
       standardDocId: (no) => catalog.docById('ksa_$no')?.id,
+      existingDocId: (id) => catalog.docById(id)?.id,
     );
   }
 

@@ -59,6 +59,9 @@ class LinkContext {
   /// 회계감사기준: 감사기준서 번호("315") → 문서 id (앱에 없으면 null)
   final String? Function(String no)? standardDocId;
 
+  /// 회계기준: 문서 id("kifrs_1116", "kgaap_13")가 앱에 있으면 그대로, 없으면 null
+  final String? Function(String docId)? existingDocId;
+
   const LinkContext({
     required this.docId,
     required this.kind,
@@ -71,11 +74,95 @@ class LinkContext {
     required this.resolveName,
     required this.familyOf,
     this.standardDocId,
+    this.existingDocId,
   });
 }
 
 /// 회계감사기준 문서의 kind (models.dart의 ksaKind와 같다)
 const ksaDocKind = '감사기준서';
+
+/// 회계기준 문서의 kind (models.dart의 kasbKind와 같다)
+const kasbDocKind = '회계기준서';
+
+// ── 회계기준 인용
+//   다른 기준서: "기업회계기준서 제1109호", "기업회계기준해석서 제2112호", "K-IFRS 제1116호",
+//               "일반기업회계기준 제13장", (일반기업회계기준 안에서) "제27장", "재무보고를 위한 개념체계", "재무회계개념체계"
+//   문단: "문단 22∼49", "문단 B3~B8", "문단 3⑸", "문단 13.6", "문단 실13.2", "문단 한2.1", "문단 1.2와 1.3"
+final _kasbDocRe = RegExp(
+    r'(?:기업회계기준(?:해석)?서|K-IFRS)\s*제\s*(\d{4})\s*호'
+    r'|(일반기업회계기준\s*)?제\s*(\d{1,2})\s*장'
+    r'|(재무보고를\s*위한\s*개념체계|재무회계개념체계)'
+    r'|문단\s*(?=(?:한|실)?[A-Z]{0,2}\d)');
+final _kasbNumRe = RegExp(r'((?:한|실)?[A-Z]{0,2}\d+(?:\.\d+)*[A-Z]?(?:의\d+)?)((?:[⑴-⒇]|\(\d{1,2}\))*)');
+final _kasbRangeRe = RegExp(r'\s*[-–~∼～]\s*');
+final _kasbJoinRe = RegExp(r'\s*(?:,|․|·|ㆍ|및|또는|과|와|그리고|부터|에서)\s*(?:문단\s*)?');
+final _kasbFollowRe = RegExp(r'\s*(?:[‘“「"]\s*[^’”」"]{1,80}[’”」"]\s*)?(?:의\s*)?(문단\s*)(?=(?:한|실)?[A-Z]{0,2}\d)');
+
+/// 회계기준 본문을 일반 글자 / 링크 조각으로 나눈다.
+/// 문단 링크는 LinkTarget(문서, "p22" / "pB3" / "p13.6"), 기준서 링크는 (문서, "").
+List<Segment> linkifyKasb(String text, LinkContext ctx) {
+  final out = <Segment>[];
+  var pos = 0;
+  void plain(int end) {
+    if (end > pos) out.add(PlainSeg(text.substring(pos, end)));
+    pos = end;
+  }
+
+  void link(int start, int end, LinkTarget t) {
+    plain(start);
+    out.add(LinkSeg(text.substring(start, end), t));
+    pos = end;
+  }
+
+  String? exists(String id) => ctx.existingDocId?.call(id);
+  final inGaap = ctx.docId.startsWith('kgaap');
+
+  int paragraphs(int start, String docId) {
+    var i = start;
+    while (true) {
+      final m = _kasbNumRe.matchAsPrefix(text, i);
+      if (m == null || m[1]!.isEmpty) break;
+      final after = m.end < text.length ? text[m.end] : '';
+      if ('조항호개년월일장절'.contains(after) && after.isNotEmpty) break;
+      link(m.start, m.end, LinkTarget(docId, 'p${m[1]}'));
+      i = m.end;
+      final range = _kasbRangeRe.matchAsPrefix(text, i);
+      if (range != null && _kasbNumRe.matchAsPrefix(text, range.end) != null) {
+        i = range.end;
+        continue;
+      }
+      final join = _kasbJoinRe.matchAsPrefix(text, i);
+      if (join != null && _kasbNumRe.matchAsPrefix(text, join.end) != null) {
+        i = join.end;
+        continue;
+      }
+      break;
+    }
+    return i;
+  }
+
+  for (final m in _kasbDocRe.allMatches(text)) {
+    if (m.start < pos) continue;
+    String? docId;
+    if (m[1] != null) {
+      docId = exists('kifrs_${m[1]}');
+    } else if (m[3] != null) {
+      // "제13장"은 일반기업회계기준 안이거나 "일반기업회계기준 제13장"일 때만
+      if (m[2] != null || inGaap) docId = exists('kgaap_${m[3]}');
+    } else if (m[4] != null) {
+      docId = exists(m[4]!.startsWith('재무회계') ? 'kgaap_cf' : 'kifrs_cf');
+    } else {
+      paragraphs(m.end, ctx.docId); // "문단 …" (이 기준서)
+      continue;
+    }
+    if (docId == null) continue;
+    link(m.start, m.end, LinkTarget(docId, ''));
+    final follow = _kasbFollowRe.matchAsPrefix(text, m.end);
+    if (follow != null) pos = paragraphs(follow.end, docId);
+  }
+  plain(text.length);
+  return _merge(out);
+}
 
 // ── 회계감사기준 인용: "감사기준서 315", "감사기준서 315 문단 12", "문단 A12-A13", "문단 9, 12(g), 17", "보론 1"
 final _ksaRe = RegExp(r'감사기준서\s*(\d{3,4})|문단\s*(?=A?\d)|보론\s*(\d+)');
@@ -196,6 +283,7 @@ String _strip(String s) => s.replaceAll(RegExp(r'\s'), '');
 /// 텍스트를 일반 글자 / 개정표시 / 링크 조각으로 나눈다.
 List<Segment> linkify(String text, LinkContext ctx) {
   if (ctx.kind == ksaDocKind) return linkifyKsa(text, ctx);
+  if (ctx.kind == kasbDocKind) return linkifyKasb(text, ctx);
   final out = <Segment>[];
   var pos = 0;
   for (final m in _noteRe.allMatches(text)) {

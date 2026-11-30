@@ -24,15 +24,26 @@ class AiSearchException implements Exception {
 /// AI 질문의 영역
 enum AiDomain {
   tax('tax'),
-  audit('audit');
+  audit('audit'),
+  accounting('accounting'); // K-IFRS, 일반기업회계기준, 각 개념체계
 
   final String code;
   const AiDomain(this.code);
 
   static AiDomain? of(String? code) => values.where((d) => d.code == code).firstOrNull;
 
+  /// 문서의 영역
+  static AiDomain ofKind(String kind) => kind == ksaKind
+      ? audit
+      : kind == kasbKind
+          ? accounting
+          : tax;
+
   /// 이 영역에 속한 문서인지
-  bool contains(DocMeta m) => (m.kind == ksaKind) == (this == audit);
+  bool contains(DocMeta m) => ofKind(m.kind) == this;
+
+  /// 원문 단위 (진행 표시용)
+  String get unit => this == tax ? '조문' : '문단';
 }
 
 class AiAnswer {
@@ -138,10 +149,10 @@ Future<AiAnswer> askAiAnswer(
   }
 
   // 2) 앱에서 검색
-  onStep('검색어 ${queries.length}개로 ${dom == AiDomain.audit ? '기준서 문단' : '조문'}을 찾는 중…');
+  onStep('검색어 ${queries.length}개로 ${dom == AiDomain.tax ? '조문' : '기준서 문단'}을 찾는 중…');
   final picked = _collect(index, catalog, queries, suggested, scope, _maxSources, const {});
   if (picked.isEmpty) {
-    throw AiSearchException('관련 ${dom == AiDomain.audit ? '문단' : '조문'}을 찾지 못했습니다.\n'
+    throw AiSearchException('관련 ${dom.unit}을 찾지 못했습니다.\n'
         'AI 검색어: ${queries.join(', ')}');
   }
 
@@ -183,7 +194,7 @@ Future<AiAnswer> askAiAnswer(
       retries: retries, sufficient: result['sufficient'] != false);
 }
 
-String _unit(AiDomain d) => d == AiDomain.audit ? '문단' : '조문';
+String _unit(AiDomain d) => d.unit;
 
 String _key(SearchHit h) => '${h.doc.id}|${h.articleIndex}';
 
@@ -241,6 +252,13 @@ List<SearchHit> _collect(
 final _lawCiteRe = RegExp(r'^\s*「?\s*(.+?)\s*」?\s*제\s*(\d+)\s*조(?:\s*의\s*(\d+))?');
 final _ksaCiteRe = RegExp(r'감사기준서\s*(\d{3,4})\s*(?:의\s*)?(?:문단\s*(A?\d+)|보론\s*(\d+))?');
 
+/// "K-IFRS 제1116호 문단 22", "기업회계기준서 제1109호 문단 B5.5.1", "일반기업회계기준 제13장 문단 13.6",
+/// "재무보고를 위한 개념체계 문단 4.3", "재무회계개념체계 문단 12"
+final _kasbCiteRe = RegExp(r'(?:(?:K-IFRS|기업회계기준(?:해석)?서)\s*제\s*(\d{4})\s*호'
+    r'|일반기업회계기준\s*제\s*(\d{1,2})\s*장'
+    r'|(재무보고를\s*위한\s*개념체계|재무회계개념체계))'
+    r'\s*(?:[‘“「][^’”」]{1,60}[’”」]\s*)?(?:의\s*)?(?:문단\s*((?:한|실)?[A-Z]{0,2}\d+(?:\.\d+)*[A-Z]?))?');
+
 /// "법인세법 시행령 제44조의2", "감사기준서 315 문단 A21", "감사기준서 600 보론 2" → 앱의 조문·문단.
 /// 문단은 그 문단이 든 소제목(조문)을 가리키고, 그 문단을 강조하도록 para를 채운다.
 /// 기준서 번호만 있으면(문단 없음) 너무 넓어서 null.
@@ -256,6 +274,27 @@ SearchHit? resolveCitation(SearchIndex index, Catalog catalog, String name) {
     return SearchHit(
         doc: doc, articleIndex: i, para: para, item: null, snippet: '', score: 0, matchedGroups: 0);
   }
+  final c = _kasbCiteRe.firstMatch(name);
+  if (c != null) {
+    final docId = c.group(1) != null
+        ? 'kifrs_${c.group(1)}'
+        : c.group(2) != null
+            ? 'kgaap_${c.group(2)}'
+            : (c.group(3)!.startsWith('재무회계') ? 'kgaap_cf' : 'kifrs_cf');
+    final doc = index.docs.where((d) => d.id == docId).firstOrNull;
+    final id = c.group(4);
+    if (doc == null || id == null) return null; // 기준서만 있으면 너무 넓다
+    final i = doc.indexOfKey('p$id');
+    if (i < 0) return null;
+    return SearchHit(
+        doc: doc,
+        articleIndex: i,
+        para: doc.articles[i].paragraphOrdinal(id),
+        item: null,
+        snippet: '',
+        score: 0,
+        matchedGroups: 0);
+  }
   final m = _lawCiteRe.firstMatch(name);
   if (m == null) return null;
   final meta = catalog.docByName(m.group(1)!);
@@ -269,10 +308,11 @@ SearchHit? resolveCitation(SearchIndex index, Catalog catalog, String name) {
 /// AI에게 보낼 원문의 머리표. 답변에서 그대로 인용 표기로 쓰도록 형식을 맞춘다.
 String sourceRef(SearchHit h) {
   final d = h.doc;
-  if (d.isKsa) {
+  if (d.isStandard) {
     final a = h.article;
     final title = a.title.isEmpty ? '' : ' — ${a.title}';
-    return '${d.name} 「${d.title}」$title (${a.label.isEmpty ? '머리말' : a.label})';
+    final docTitle = d.title.isEmpty ? '' : ' 「${d.title}」';
+    return '${d.name}$docTitle$title (${a.label.isEmpty ? '머리말' : a.label})';
   }
   return '「${d.name}」 ${h.article.heading}';
 }

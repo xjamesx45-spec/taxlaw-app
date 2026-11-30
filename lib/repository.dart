@@ -49,11 +49,16 @@ class LawRepository {
 
   File _cacheFile(String name) => File('${_dir.path}/$name');
 
+  Future<Catalog> _bundledCatalog() async =>
+      Catalog.fromJson(jsonDecode(await rootBundle.loadString('assets/data/catalog.json')));
+
   Future<Catalog> _loadLocalCatalog() async {
     final cached = _cacheFile('catalog.json');
     if (await cached.exists()) {
       try {
-        return Catalog.fromJson(jsonDecode(await cached.readAsString()));
+        // 예전에 받아 둔 목록 + 앱에 새로 들어온 묶음
+        return Catalog.fromJson(jsonDecode(await cached.readAsString()))
+            .withGroupsFrom(await _bundledCatalog());
       } catch (_) {
         // 손상된 캐시는 무시하고 기본 데이터 사용
       }
@@ -117,7 +122,8 @@ class LawRepository {
     }
 
     await _cacheFile('catalog.json').writeAsString(remoteText);
-    catalog = remote;
+    // 서버 목록에 아직 없는 묶음(앱에만 든 것)은 그대로 둔다
+    catalog = remote.withGroupsFrom(catalog);
     if (updated.isNotEmpty) _index = null;
     return updated;
   }

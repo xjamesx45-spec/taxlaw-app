@@ -122,12 +122,8 @@ class _SearchScreenState extends State<SearchScreen> {
         catalog: _repo.catalog,
         docIds: _docIds,
         scopeNames: family == null ? const [] : [family.name],
-        // 범위를 고르면 그 영역, "전체"면 AI가 질문을 보고 세법/회계감사기준을 정한다
-        domain: family == null
-            ? null
-            : family.docs.any((d) => d.kind == ksaKind)
-                ? AiDomain.audit
-                : AiDomain.tax,
+        // 범위를 고르면 그 영역, "전체"면 AI가 질문을 보고 세법/회계감사기준/회계기준을 정한다
+        domain: family == null ? null : AiDomain.ofKind(family.docs.first.kind),
         onStep: (s) {
           if (mounted) setState(() => _step = s);
         },
@@ -311,8 +307,10 @@ class _SearchScreenState extends State<SearchScreen> {
                   '예) 연금충당부채는 세법상 어떻게 처리돼?\n'
                   '예) 임원 퇴직금은 얼마까지 비용으로 인정돼?\n'
                   '예) 핵심감사사항은 어떻게 결정해?\n'
-                  '예) 계속기업 불확실성이 있으면 감사보고서에 뭘 써야 해?\n\n'
-                  '위에서 범위를 고르면 그 안에서만 찾습니다. "전체"면 AI가 세법·회계감사기준 중 맞는 쪽을 고릅니다.\n'
+                  '예) 계속기업 불확실성이 있으면 감사보고서에 뭘 써야 해?\n'
+                  '예) 리스이용자는 사용권자산을 어떻게 측정해?\n'
+                  '예) 일반기업회계기준에서 재고자산 저가법은?\n\n'
+                  '위에서 범위를 고르면 그 안에서만 찾습니다. "전체"면 AI가 세법·회계감사기준·회계기준 중 맞는 쪽을 고릅니다.\n'
                   'AI 답변은 틀릴 수 있으니 근거 원문을 꼭 확인하세요.'
               : '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
                   '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
@@ -367,13 +365,19 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _answerCard(String answer, ColorScheme scheme) {
     final catalog = _repo.catalog;
-    // 답변 속 「법령명」 제○조, "감사기준서 315 문단 12" 표기를 눌러 이동할 수 있게 한다
-    final audit = _ai?.domain == AiDomain.audit;
+    // 답변 속 「법령명」 제○조, "감사기준서 315 문단 12", "K-IFRS 제1116호 문단 22" 표기를 눌러 이동할 수 있게 한다
+    final domain = _ai?.domain ?? AiDomain.tax;
+    final audit = domain != AiDomain.tax; // 문단 단위 기준서
     final ctx = LinkContext(
       docId: answerDocId,
-      kind: audit ? ksaKind : '',
+      kind: switch (domain) {
+        AiDomain.audit => ksaKind,
+        AiDomain.accounting => kasbKind,
+        AiDomain.tax => '',
+      },
       articleKey: '',
       standardDocId: (no) => catalog.docById('ksa_$no')?.id,
+      existingDocId: (id) => catalog.docById(id)?.id,
       resolveName: (n) => catalog.docByName(n)?.id,
       familyOf: (id) {
         final m = catalog.docById(id);

@@ -20,6 +20,13 @@ class Catalog {
         'groups': [for (final g in groups) g.toJson()],
       };
 
+  /// [other]에만 있는 묶음(예: 앱에 새로 들어왔지만 서버 목록에는 아직 없는 회계기준)을 덧붙인다.
+  Catalog withGroupsFrom(Catalog other) {
+    final ids = {for (final g in groups) g.id};
+    final extra = other.groups.where((g) => !ids.contains(g.id)).toList();
+    return extra.isEmpty ? this : Catalog(updatedAt: updatedAt, groups: [...groups, ...extra]);
+  }
+
   Iterable<DocMeta> get allDocs sync* {
     for (final g in groups) {
       for (final l in g.laws) {
@@ -157,6 +164,9 @@ class DocMeta {
 /// 회계감사기준(감사기준서) 문서의 kind
 const ksaKind = '감사기준서';
 
+/// 회계기준(K-IFRS, 일반기업회계기준, 각 개념체계) 문서의 kind
+const kasbKind = '회계기준서';
+
 /// 한 법령 문서(예: 법인세법 시행령)의 본문
 class LawDoc {
   final String id;
@@ -204,6 +214,10 @@ class LawDoc {
       );
 
   bool get isKsa => kind == ksaKind;
+  bool get isKasb => kind == kasbKind;
+
+  /// 문단 번호로 된 기준서(회계감사기준·회계기준). 조문 대신 소제목·문단 단위로 보여 준다
+  bool get isStandard => isKsa || isKasb;
 
   /// 조문 키("19", "19-2")로 위치를 찾는다. 회계감사기준은 문단 키("p15", "pA21")·보론 키("app1")도 된다.
   /// 빈 키는 첫 조문. 없으면 -1.

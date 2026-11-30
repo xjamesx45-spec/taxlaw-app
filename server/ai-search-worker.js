@@ -6,7 +6,8 @@
 //   mode "answer" : 질문 + 앱이 찾아 보낸 원문 → 원문에 근거한 답변 + 충분한지 판정(sufficient)
 //                   + 부족하면 추가 검색어(more_queries). 앱은 부족하면 더 찾아 최대 2번 다시 묻는다
 //   (mode 없음)   : 예전 앱용. 검색어(keywords) + 추천 조문(articles)
-// domain: "tax"(세법, 기본) / "audit"(회계감사기준) / "auto"(plan에서 AI가 질문을 보고 정함)
+// domain: "tax"(세법, 기본) / "audit"(회계감사기준) / "accounting"(K-IFRS·일반기업회계기준·개념체계)
+//         / "auto"(plan에서 AI가 질문을 보고 정함)
 //
 // 설정값 (Cloudflare 대시보드 → Worker → Settings → Variables and Secrets)
 //   GEMINI_API_KEY       (Secret, 필수)  Google AI Studio에서 발급한 키
@@ -88,10 +89,54 @@ const AUDIT_ANSWER = `너는 한국 회계감사기준 전문가(공인회계사
 7. cited: 답변에서 근거로 쓴 문단을 "감사기준서 701 문단 9" 형식으로 나열한다.
 JSON만 출력: {"answer": "...", "cited": [...], "sufficient": true, "more_queries": [...]}`;
 
-// domain "auto": 질문이 세법인지 회계감사기준인지부터 정한다
-const AUTO_PLAN = `너는 한국 세법과 회계감사기준 검색 전문가다.
-먼저 질문이 세법(${SCOPE}) 질문이면 domain을 "tax", 회계감사(감사인의 감사절차·감사보고서·감사의견·내부회계관리제도 감사 등,
-${AUDIT_SCOPE}) 질문이면 "audit"로 정한다. 애매하면 질문의 주체가 감사인이면 "audit", 납세자·과세면 "tax".
+// ── 회계기준 (K-IFRS, 일반기업회계기준, 각 개념체계) ──
+
+const ACC_SCOPE = '한국채택국제회계기준(K-IFRS: 기업회계기준서 제1001~1117호, 해석서 제2xxx호, 재무보고를 위한 개념체계)과 일반기업회계기준(제1~33장, 재무회계개념체계)';
+
+const ACC_PLAN = `너는 한국 회계기준 검색 전문가(공인회계사)다. 대상: ${ACC_SCOPE}.
+사용자 질문에 답하는 데 필요한 문단을 앱 안의 단어 검색으로 찾을 수 있도록 검색어를 만든다.
+앱 검색은 "문단에 실제로 그 글자가 있어야" 찾는다. 그래서 다음이 가장 중요하다.
+
+1. 실무 용어·영문·줄임말을 기준서에 실제로 쓰이는 한국어 용어로 바꾼다.
+   예) ROU자산 → 사용권자산 / 리스부채 → 리스부채 / ECL → 기대신용손실 / FVOCI → 기타포괄손익-공정가치
+       FVPL → 당기손익-공정가치 / 손상차손 → 손상차손, 회수가능액 / 영업권 → 영업권 / 연결범위 → 지배력
+       수익인식 5단계 → 수행의무, 거래가격 / 이연법인세 → 이연법인세자산, 일시적차이 / 퇴직급여 → 확정급여채무
+       저가법 → 순실현가능가치 (일반기업회계기준은 "저가법" 그대로도 씀) / 지분법 → 지분법, 관계기업
+   K-IFRS는 문단 번호가 "22", "B3", "C1", "5.5.1", "한2.1" 형식이고, 일반기업회계기준은 "13.6", 실무지침은 "실13.2" 형식이다.
+2. 질문이 K-IFRS(상장기업 등)인지 일반기업회계기준(비상장 외감기업)인지 드러나면 그 기준의 용어를 쓴다. 드러나지 않으면 K-IFRS 위주.
+3. queries: 서로 다른 각도의 검색어 4~8개. 각 검색어는 1~3단어(띄어쓰기로 구분, 모든 단어가 들어간 문단을 찾음). 조사·어미는 붙이지 않는다.
+4. articles: 관련 있다고 꽤 확신하는 문단 0~6개. "K-IFRS 제1116호 문단 22", "일반기업회계기준 제13장 문단 13.6",
+   "재무보고를 위한 개념체계 문단 4.3", "재무회계개념체계 문단 12" 형식.
+5. laws: 질문이 특정 기준 쪽이면 "K-IFRS" 또는 "일반기업회계기준". 아니면 빈 배열.
+JSON만 출력: {"queries": [...], "articles": [...], "laws": [...]}`;
+
+const ACC_ANSWER = `너는 한국 회계기준 전문가(공인회계사)다. 사용자 질문에 아래 "기준서 원문"만 근거로 한국어로 답한다.
+
+규칙:
+1. 원문에 있는 내용만 근거로 삼는다. 원문에 없는 내용(기억에 의존한 요건·금액·비율)은 쓰지 않는다.
+   원문만으로 답이 부족하면 그 사실을 분명히 말한다.
+2. 근거는 반드시 "K-IFRS 제1116호 문단 22", "일반기업회계기준 제13장 문단 13.6", "재무보고를 위한 개념체계 문단 4.3",
+   "재무회계개념체계 문단 12"처럼 기준서 + 문단 번호로 쓴다. (원문 각 문단 앞의 번호가 문단 번호다.
+   앱이 이 표기를 눌러서 이동할 수 있는 링크로 바꾼다.)
+3. K-IFRS와 일반기업회계기준의 원문이 함께 있으면 어느 기준의 내용인지 구분해서 쓴다. 개념체계는 회계기준이 아니므로
+   기준서에 규정이 있으면 기준서를 우선한다.
+4. 사용자가 쓴 용어(예: ROU자산)와 기준서 용어가 다르면 처음에 그 관계를 한 줄로 설명한다.
+5. 구성: 첫 줄에 핵심 결론 1~2문장 → 이어서 인식·측정·표시·공시를 항목(- )으로 정리 → 마지막에 "근거:" 줄에 문단 나열.
+   마크다운 제목(#)이나 표는 쓰지 않는다. 문단은 줄바꿈으로 구분한다.
+6. sufficient: 받은 원문만으로 질문에 정확하고 빠짐없이 답했으면 true. 원문이 질문과 어긋나거나(다른 주제·다른 기준서의 문단)
+   핵심 요구사항 문단이 빠져 있으면 false.
+7. more_queries: sufficient가 false일 때, 빠진 근거를 찾을 새 검색어(1~3단어) 2~5개. 이미 받은 원문에 쓰인 용어와 다른 각도로.
+   충분하면 빈 배열.
+8. cited: 답변에서 근거로 쓴 문단을 "K-IFRS 제1116호 문단 22" 형식으로 나열한다.
+JSON만 출력: {"answer": "...", "cited": [...], "sufficient": true, "more_queries": [...]}`;
+
+// domain "auto": 질문이 세법인지 회계감사기준인지 회계기준인지부터 정한다
+const AUTO_PLAN = `너는 한국 세법·회계감사기준·회계기준 검색 전문가다.
+먼저 domain을 정한다.
+- "tax": 세법(${SCOPE}) 질문. 과세·세무조정·손금·익금·세액 등 납세자 관점.
+- "audit": 회계감사(${AUDIT_SCOPE}) 질문. 감사인의 감사절차·감사보고서·감사의견·내부회계관리제도 감사 등 감사인 관점.
+- "accounting": 회계기준(${ACC_SCOPE}) 질문. 재무제표의 인식·측정·표시·공시 등 회사의 회계처리 관점.
+애매하면 질문의 주체로 정한다(감사인 → audit, 세무·과세 → tax, 회계처리 → accounting).
 그다음 정한 domain에 맞게 아래 규칙으로 검색어를 만든다.
 
 [tax 규칙]
@@ -100,7 +145,10 @@ ${PLAN_INSTRUCTION.split('\n').slice(1, -1).join('\n')}
 [audit 규칙]
 ${AUDIT_PLAN.split('\n').slice(1, -1).join('\n')}
 
-JSON만 출력: {"domain": "tax" 또는 "audit", "queries": [...], "articles": [...], "laws": [...]}`;
+[accounting 규칙]
+${ACC_PLAN.split('\n').slice(1, -1).join('\n')}
+
+JSON만 출력: {"domain": "tax" 또는 "audit" 또는 "accounting", "queries": [...], "articles": [...], "laws": [...]}`;
 
 const LEGACY_INSTRUCTION = `너는 한국 세법 조문 검색 도우미다. 대상 법령: ${SCOPE}.
 사용자의 질문을 조문에서 찾기 위한 검색어로 바꾼다. 회계·실무 용어는 세법 조문 용어로 바꾼다.
@@ -174,13 +222,13 @@ export default {
     const planModel = env.GEMINI_MODEL || DEFAULT_MODEL;
     const answerModel = env.GEMINI_ANSWER_MODEL || planModel;
     // 예전 앱은 domain을 보내지 않는다 → 세법
-    const domain = ['tax', 'audit', 'auto'].includes(body.domain) ? body.domain : 'tax';
+    const domain = ['tax', 'audit', 'accounting', 'auto'].includes(body.domain) ? body.domain : 'tax';
     let call;
     if (body.mode === 'plan') {
       const scope = strings(body.laws, 4);
       call = {
         model: planModel,
-        instruction: domain === 'audit' ? AUDIT_PLAN : domain === 'auto' ? AUTO_PLAN : PLAN_INSTRUCTION,
+        instruction: { audit: AUDIT_PLAN, accounting: ACC_PLAN, auto: AUTO_PLAN }[domain] || PLAN_INSTRUCTION,
         userText: scope.length ? `[찾을 범위: ${scope.join(', ')}]\n${question}` : question,
         maxTokens: 1500,
         thinking: 'LOW',
@@ -191,11 +239,12 @@ export default {
       const text = sources
         .map((s) => `### ${String(s.ref || '')}\n${String(s.text || '').slice(0, 6000)}`)
         .join('\n\n');
-      const audit = domain === 'audit';
+      const kind = { audit: ['감사기준서 원문', AUDIT_ANSWER], accounting: ['기준서 원문', ACC_ANSWER] }[domain] ||
+        ['조문 원문', ANSWER_INSTRUCTION];
       call = {
         model: answerModel,
-        instruction: audit ? AUDIT_ANSWER : ANSWER_INSTRUCTION,
-        userText: `질문: ${question}\n\n${audit ? '감사기준서 원문' : '조문 원문'}:\n\n${text}`,
+        instruction: kind[1],
+        userText: `질문: ${question}\n\n${kind[0]}:\n\n${text}`,
         maxTokens: 8192,
         thinking: 'MEDIUM',
       };
@@ -214,7 +263,7 @@ export default {
       return json({ error: 'parse' }, 502);
     }
     if (body.mode === 'plan') {
-      const planned = domain === 'auto' ? (out.domain === 'audit' ? 'audit' : 'tax') : domain;
+      const planned = domain === 'auto' ? (['audit', 'accounting'].includes(out.domain) ? out.domain : 'tax') : domain;
       return json({
         domain: planned,
         queries: strings(out.queries, 10),

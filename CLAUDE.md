@@ -1,12 +1,12 @@
 # 세법 조문 앱 — 작업 메모
 
-개인용 안드로이드·Windows 데스크톱 앱(Flutter). 법인세법·소득세법·부가가치세법·상속세 및 증여세법과 각 시행령·시행규칙, 회계감사기준(감사기준서)을 조문·문단 단위로 보고, 조문 속 인용(제○조제○항)을 눌러 이동한다. 사용자는 세무·회계 실무자이고 한국어로 소통한다.
+개인용 안드로이드·Windows 데스크톱 앱(Flutter). 법인세법·소득세법·부가가치세법·상속세 및 증여세법과 각 시행령·시행규칙, 회계감사기준(감사기준서), K-IFRS·일반기업회계기준(각 개념체계 포함)을 조문·문단 단위로 보고, 조문 속 인용(제○조제○항)을 눌러 이동한다. 사용자는 세무·회계 실무자이고 한국어로 소통한다.
 
 ## 구조
 - `lib/` 앱
   - `models.dart` 데이터 구조, `repository.dart` 데이터 읽기·업데이트(앱 실행 시 GitHub의 catalog.json 확인 → 개정분만 내려받기)
   - `linker.dart` 인용 분석 (같은 조, 나열 이어받기, 법/영/규칙 약칭, 「법령명」, 동법). 테스트: `test/linker_test.dart`
-  - `search.dart` 폰 안 검색 (띄어쓰기 무시, 조사 제거, 동의어, 조문 번호), `ai_search.dart` AI 질문 (영역 판단 tax/audit → 검색어 → 앱 검색 → 원문으로 답변·충분한지 판정 → 부족하거나 근거가 원문에 없으면 최대 2번 더 찾기). 테스트: `test/ai_search_test.dart`(가짜 서버)
+  - `search.dart` 폰 안 검색 (띄어쓰기 무시, 조사 제거, 동의어, 조문 번호), `ai_search.dart` AI 질문 (영역 판단 tax/audit/accounting → 검색어 → 앱 검색 → 원문으로 답변·충분한지 판정 → 부족하거나 근거가 원문에 없으면 최대 2번 더 찾기). 테스트: `test/ai_search_test.dart`(가짜 서버)
   - `screens/` 화면, `widgets/law_text.dart` 링크 표시, `widgets/law_image.dart` 수식 그림
 - `tool/collect.dart` 법제처 Open API 수집기 → `assets/data/*.json`, `assets/data/img/*.img`
 - `tool/check.dart` 받은 데이터의 조문 구조·인용 링크 점검 (현재 인용 약 1.6만 개 중 99.8% 대상 존재)
@@ -15,6 +15,13 @@
   - `tool/docx_reader.dart` Word 자동번호 계산. 규칙(시작 번호 재지정은 번호가 처음 쓰일 때 그 수준 이하에만 적용, 구역 나누기만 있는 빈 문단은 세지 않음, 번호가 줄어드는 원문 결함은 앞 번호+1)은 2026 전문의 목차 문단 범위·본문 상호 인용과 대조해 정했다. 표 안에 번호 문단이 있으면 2단 배치용 표로 보고 풀어서 읽는다
   - 데이터: 소제목 하나 = Article(`label` "문단 15", `key` "s3", `keys` ["p15"]), 번호 문단 = Paragraph(`id` "15"/"A21"), (a)(i) = Item/SubItem, 보론 = Article(`keys` ["app1"]). 인용은 `linker.dart`의 `linkifyKsa` (LinkTarget 키 "p15", "pA21", "app1", 기준서 첫 화면은 "")
   - 출처 표시(`source`)를 목록 위와 본문 끝에 보여 준다. 사용자가 비상업적 이용·출처 표시 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
+- 회계기준(K-IFRS·일반기업회계기준·각 개념체계, catalog `accounting` 묶음, 법령군 4개 = 검색 범위 4개): `tool/collect_kasb.dart`가 한국회계기준원 홈페이지 목록(`ingAccountingList.do`, `List3003.do`)에서 기준서별 HWP를 `POST /commonFile/fileDownload.do`(fileNo, fileSeq)로 받아 `assets/data/kifrs_<번호>.json`, `kgaap_<장>.json`, `kifrs_cf`, `kgaap_cf`, `kgaap_tr`을 만든다. version = "fileNo-fileSeq". `--cache <폴더>`로 받은 HWP 재사용
+  - db.kasb.or.kr(회계기준열람서비스)는 API가 있지만 robots.txt가 수집을 금지하므로 쓰지 않는다. 회계기준원 서버가 느리다(요청당 수십 초)
+  - `tool/hwp_reader.dart` HWP 5.0 읽기(OLE → 압축 해제 → PARA_TEXT). 각주·머리말 제외, 표는 행 단위
+  - 넣는 범위: 본문·부록(용어 정의·적용지침·시행일)·일반기업회계기준 실무지침. 적용사례·결론도출근거·기타 참고사항·위원 명단은 뺀다. 구역 경계는 원문의 한 칸짜리 표로만 판단(제1110호 부록 B 안의 "적용사례" 소제목 때문)
+  - 문단 번호는 글자로 되어 있다: "22", "B3", "5.5.1", "한2.1", "13.6", "실13.2", 재무회계개념체계는 "7." 형식. 인용은 `linkifyKasb` (키 "p22", "p13.6")
+  - 저작권: K-IFRS 파일 앞의 국제회계기준재단 안내에 따르면 "기준서 본문" 한국어판은 한국 내 사용에 한해 재출간 허용. 결론도출근거·적용사례·개념체계는 그 범위가 아니다
+- `Catalog.withGroupsFrom`: 서버(GitHub) 목록에 없는 묶음은 앱에 든 것을 유지한다 (새 묶음을 앱에 먼저 넣어도 업데이트 확인 때 사라지지 않게)
 - `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다. 고치면 Cloudflare 대시보드에 코드를 붙여 넣어 배포해야 한다 (깃 push만으로는 반영 안 됨)
 
 ## 깃에 없는 파일 (PC마다 직접 복사)

@@ -128,4 +128,37 @@ void main() {
     expect(resolveCitation(index, catalog, '감사기준서 315'), isNull); // 문단 없이 기준서만은 너무 넓다
     expect(resolveCitation(index, catalog, '「법인세법 시행령」 제44조의2')!.doc.name, '법인세법 시행령');
   });
+
+  test('회계기준: "전체"에서 AI가 accounting으로 판단하면 K-IFRS·일반기업회계기준에서만 찾는다', () async {
+    final (post, calls) = fake([
+      {
+        'domain': 'accounting',
+        'queries': ['사용권자산 최초 측정', '리스부채'],
+        'articles': ['K-IFRS 제1116호 문단 23'],
+      },
+      {
+        'answer': '사용권자산은 원가로 측정한다. 근거: K-IFRS 제1116호 문단 23, K-IFRS 제1116호 문단 24',
+        'cited': ['K-IFRS 제1116호 문단 23', 'K-IFRS 제1116호 문단 24'],
+        'sufficient': true,
+        'more_queries': [],
+      },
+    ]);
+    final r = await askAiAnswer('ROU자산은 처음에 얼마로 잡아?',
+        index: index, catalog: catalog, onStep: (_) {}, post: post);
+    expect(r.domain, AiDomain.accounting);
+    expect(calls[1]['domain'], 'accounting');
+    expect(r.sources.every((h) => h.doc.isKasb), isTrue);
+    expect(refs(calls[1]).first, startsWith('K-IFRS 제1116호 「리스」'));
+    expect(r.cited.first.doc.id, 'kifrs_1116');
+    expect(r.cited.first.para, isNotNull);
+  });
+
+  test('인용 표기 해석: 회계기준', () {
+    expect(resolveCitation(index, catalog, 'K-IFRS 제1116호 문단 B3')!.article.keys, contains('pB3'));
+    expect(resolveCitation(index, catalog, '기업회계기준서 제1109호 문단 5.5.1')!.doc.id, 'kifrs_1109');
+    expect(resolveCitation(index, catalog, '일반기업회계기준 제13장 문단 13.6')!.doc.id, 'kgaap_13');
+    expect(resolveCitation(index, catalog, '재무보고를 위한 개념체계 문단 4.3')!.doc.id, 'kifrs_cf');
+    expect(resolveCitation(index, catalog, '재무회계개념체계 문단 12')!.doc.id, 'kgaap_cf');
+    expect(resolveCitation(index, catalog, 'K-IFRS 제1116호'), isNull);
+  });
 }

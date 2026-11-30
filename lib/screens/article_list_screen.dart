@@ -129,13 +129,13 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
           selected: selected,
           selectedTileColor: theme.colorScheme.secondaryContainer.withValues(alpha: 0.6),
           // 회계감사기준: 소제목이 먼저, 문단 번호는 아래에 작게
-          title: doc.isKsa
+          title: doc.isStandard
               ? Text(a.title.isEmpty ? a.label : a.title, style: const TextStyle(fontSize: 16))
               : Text.rich(TextSpan(children: [
                   TextSpan(text: a.label, style: const TextStyle(fontWeight: FontWeight.bold)),
                   if (a.title.isNotEmpty) TextSpan(text: '  ${a.title}'),
                 ]), style: const TextStyle(fontSize: 16)),
-          subtitle: doc.isKsa && a.title.isNotEmpty && a.label.isNotEmpty ? Text(a.label) : null,
+          subtitle: doc.isStandard && a.title.isNotEmpty && a.label.isNotEmpty ? Text(a.label) : null,
           onTap: () => reader != null
               ? reader.open(doc, index)
               : Navigator.of(context).push(MaterialPageRoute(

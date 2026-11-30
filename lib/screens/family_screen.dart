@@ -18,9 +18,14 @@ class FamilyScreen extends StatelessWidget {
           for (final law in group.laws)
             ListTile(
               title: Text(law.name, style: const TextStyle(fontSize: 18)),
+              subtitle: law.docs.first.kind == kasbKind && law.docs.length > 1
+                  ? Text('${law.docs.length}개')
+                  : null,
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => KindScreen(family: law))),
+              // 문서가 하나뿐인 법령군(개념체계)은 바로 목차로
+              onTap: () => Navigator.of(context).push(law.docs.length == 1 && law.docs.first.kind == kasbKind
+                  ? articleListRoute(law.docs.first)
+                  : MaterialPageRoute(builder: (_) => KindScreen(family: law))),
             ),
         ],
       ),
@@ -40,11 +45,11 @@ class KindScreen extends StatelessWidget {
       body: ListView(
         children: [
           for (final d in family.docs)
-            // 회계감사기준: "감사기준서 200" + 기준서 제목
-            if (d.title.isNotEmpty)
+            // 회계감사기준·회계기준: "감사기준서 200", "K-IFRS 제1116호" + 기준서 제목
+            if (d.title.isNotEmpty || d.kind == kasbKind)
               ListTile(
                 title: Text(d.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(d.title),
+                subtitle: d.title.isEmpty ? null : Text(d.title),
                 enabled: d.file.isNotEmpty,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(articleListRoute(d)),

@@ -387,4 +387,61 @@ void main() {
         findsOneWidget); // 왼쪽 목록도 210으로
     await _shot(tester, 'ksa_pc_2');
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  Future<void> settleLoad(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('회계기준(폰): 범위 4개 → K-IFRS 목록 → 제1116호 → 본문, 문단 인용으로 이동', (tester) async {
+    await _pumpApp(tester, const Size(400, 850));
+    final tile = find.text('회계기준');
+    await tester.scrollUntilVisible(tile, 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.text('K-IFRS 개념체계'), findsOneWidget);
+    expect(find.text('재무회계개념체계'), findsOneWidget);
+    await _shot(tester, 'kasb_1_scopes');
+
+    await tester.tap(find.text('K-IFRS'));
+    await tester.pumpAndSettle();
+    final std = find.text('K-IFRS 제1116호');
+    await tester.scrollUntilVisible(std, 300, scrollable: find.byType(Scrollable).last);
+    await _shot(tester, 'kasb_2_standards');
+    await tester.tap(std);
+    await settleLoad(tester);
+    expect(find.textContaining('출처: 한국회계기준원'), findsOneWidget);
+    await _shot(tester, 'kasb_3_sections');
+
+    final sec = find.text('사용권자산의 최초 측정');
+    await tester.scrollUntilVisible(sec, 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(sec);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsOneWidget);
+    await _shot(tester, 'kasb_4_article');
+  });
+
+  testWidgets('회계기준(PC): 개념체계는 바로 목차, 일반기업회계기준 다른 장 인용으로 이동', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await tester.tap(find.text('회계기준'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('일반기업회계기준'));
+    await tester.pumpAndSettle();
+    final ch = find.text('일반기업회계기준 제13장');
+    await tester.scrollUntilVisible(ch, 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(ch);
+    await settleLoad(tester);
+    await tester.tap(find.text('적용범위').first);
+    await tester.pumpAndSettle();
+    final reader = ReaderScope.maybeOf(tester.element(find.byType(ReaderPane)))!;
+    expect(reader.current!.doc.name, '일반기업회계기준 제13장');
+    await _shot(tester, 'kasb_pc_1');
+    await tester.tapOnText(find.textRange.ofSubstring('제27장').first);
+    await tester.pumpAndSettle();
+    expect(reader.current!.doc.name, '일반기업회계기준 제27장');
+    await _shot(tester, 'kasb_pc_2');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }
