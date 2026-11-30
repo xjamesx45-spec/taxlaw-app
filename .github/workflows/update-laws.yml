@@ -1,0 +1,28 @@
+# 매주 월요일 아침(한국시간 06:00) 법제처에서 개정된 세법을 받아 저장소에 올린다.
+# 저장소 Settings → Secrets → Actions 에 LAW_OC(법제처 인증키)를 등록해야 한다.
+name: 법령 업데이트
+on:
+  schedule:
+    - cron: '0 21 * * 0'
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - name: 법령 받기
+        env:
+          LAW_OC: ${{ secrets.LAW_OC }}
+        run: dart tool/collect.dart
+      - name: 바뀐 것이 있으면 올리기
+        run: |
+          if [ -n "$(git status --porcelain -- assets/data)" ]; then
+            git config user.name "law-update-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add assets/data
+            git commit -m "법령 데이터 업데이트 $(date +%Y-%m-%d)"
+            git push
+          fi

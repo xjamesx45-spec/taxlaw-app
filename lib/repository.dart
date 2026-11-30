@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+import 'config.dart';
+import 'models.dart';
+
+/// 법령 데이터 보관소.
+/// 1) 폰에 받아둔 최신 데이터 → 2) 앱에 들어 있는 데이터 순서로 읽는다.
+/// 업데이트는 catalog.json(수 KB)만 먼저 받아 버전이 바뀐 법령만 내려받는다.
+class LawRepository {
+  LawRepository._();
+  static final instance = LawRepository._();
+
+  late Directory _dir;
+  late Catalog catalog;
+  final _docs = <String, LawDoc>{};
+
+  Future<void> init() async {
+    final base = await getApplicationSupportDirectory();
+    _dir = Directory('${base.path}/lawdata');
+    await _dir.create(recursive: true);
+    catalog = await _loadLocalCatalog();
+  }
+
+  File _cacheFile(String name) => File('${_dir.path}/$name');
+
+  Future<Catalog> _loadLocalCatalog() async {
+    final cached = _cacheFile('catalog.json');
+    if (await cached.exists()) {
+      try {
+        return Catalog.fromJson(jsonDecode(await cached.readAsString()));
+      } catch (_) {
+        // 손상된 캐시는 무시하고 기본 데이터 사용
+      }
+    }
+    return Catalog.fromJson(jsonDecode(await rootBundle.loadString('assets/data/catalog.json')));
+  }
+
+  /// 문서 본문을 읽는다. 데이터가 없으면 null.
+  Future<LawDoc?> loadDoc(String id) async {
+    final hit = _docs[id];
+    if (hit != null) return hit;
+    final meta = catalog.docById(id);
+    if (meta == null || meta.file.isEmpty) return null;
+
+    String? raw;
+    final cached = _cacheFile(meta.file);
+    if (await cached.exists()) {
+      raw = await cached.readAsString();
+    } else {
+      try {
+        raw = await rootBundle.loadString('assets/data/${meta.file}');
+      } catch (_) {
+        return null;
+      }
+    }
+    final doc = LawDoc.fromJson(jsonDecode(raw));
+    _docs[id] = doc;
+    return doc;
+  }
+
+  /// 서버에서 개정된 법령만 받아온다. 받은 법령 이름 목록을 돌려준다.
+  /// 주소가 설정되지 않았으면 null.
+  Future<List<String>?> checkForUpdates() async {
+    if (remoteDataBaseUrl.isEmpty) return null;
+    final res = await http
+        .get(Uri.parse('$remoteDataBaseUrl/catalog.json'))
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) {
+      throw Exception('목록을 받지 못했습니다 (HTTP ${res.statusCode})');
+    }
+    final remoteText = utf8.decode(res.bodyBytes);
+    final remote = Catalog.fromJson(jsonDecode(remoteText));
+
+    final updated = <String>[];
+    for (final doc in remote.allDocs) {
+      if (doc.file.isEmpty) continue;
+      final local = catalog.docById(doc.id);
+      final hasFile = await _cacheFile(doc.file).exists() ||
+          (local != null && local.version == doc.version && local.file == doc.file);
+      if (local != null && local.version == doc.version && hasFile) continue;
+
+      final r = await http
+          .get(Uri.parse('$remoteDataBaseUrl/${doc.file}'))
+          .timeout(const Duration(seconds: 60));
+      if (r.statusCode != 200) continue;
+      final text = utf8.decode(r.bodyBytes);
+      LawDoc.fromJson(jsonDecode(text)); // 깨진 파일은 저장하지 않도록 먼저 읽어본다
+      await _cacheFile(doc.file).writeAsString(text);
+      _docs.remove(doc.id);
+      updated.add(doc.name);
+    }
+
+    await _cacheFile('catalog.json').writeAsString(remoteText);
+    catalog = remote;
+    return updated;
+  }
+}

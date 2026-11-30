@@ -1,0 +1,46 @@
+{
+  "groups": [
+    {
+      "id": "tax",
+      "name": "세법",
+      "laws": [
+        {
+          "id": "corp",
+          "name": "법인세법",
+          "docs": [
+            { "id": "corp_act", "kind": "법", "name": "법인세법" },
+            { "id": "corp_decree", "kind": "시행령", "name": "법인세법 시행령" },
+            { "id": "corp_rule", "kind": "시행규칙", "name": "법인세법 시행규칙" }
+          ]
+        },
+        {
+          "id": "income",
+          "name": "소득세법",
+          "docs": [
+            { "id": "income_act", "kind": "법", "name": "소득세법" },
+            { "id": "income_decree", "kind": "시행령", "name": "소득세법 시행령" },
+            { "id": "income_rule", "kind": "시행규칙", "name": "소득세법 시행규칙" }
+          ]
+        },
+        {
+          "id": "vat",
+          "name": "부가가치세법",
+          "docs": [
+            { "id": "vat_act", "kind": "법", "name": "부가가치세법" },
+            { "id": "vat_decree", "kind": "시행령", "name": "부가가치세법 시행령" },
+            { "id": "vat_rule", "kind": "시행규칙", "name": "부가가치세법 시행규칙" }
+          ]
+        },
+        {
+          "id": "inherit",
+          "name": "상속세 및 증여세법",
+          "docs": [
+            { "id": "inherit_act", "kind": "법", "name": "상속세 및 증여세법" },
+            { "id": "inherit_decree", "kind": "시행령", "name": "상속세 및 증여세법 시행령" },
+            { "id": "inherit_rule", "kind": "시행규칙", "name": "상속세 및 증여세법 시행규칙" }
+          ]
+        }
+      ]
+    }
+  ]
+}

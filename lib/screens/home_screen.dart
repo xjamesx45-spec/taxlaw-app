@@ -1,0 +1,99 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models.dart';
+import '../repository.dart';
+import '../settings.dart';
+import 'family_screen.dart';
+
+/// 첫 화면: 세법 (나중에 회계감사기준, IFRS 추가)
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final repo = LawRepository.instance;
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 앱을 켤 때마다 조용히 개정 여부 확인
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update(silent: true));
+  }
+
+  Future<void> _update({bool silent = false}) async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    final messenger = ScaffoldMessenger.of(context);
+    String? msg;
+    try {
+      final updated = await repo.checkForUpdates();
+      if (updated == null) {
+        if (!silent) msg = '업데이트 주소가 아직 설정되지 않았습니다.';
+      } else if (updated.isEmpty) {
+        if (!silent) msg = '이미 최신 법령입니다.';
+      } else {
+        msg = '개정 반영: ${updated.join(', ')}';
+      }
+    } catch (e) {
+      if (!silent) msg = '업데이트 확인 실패: 인터넷 연결을 확인해 주세요.';
+    }
+    if (!mounted) return;
+    setState(() => _checking = false);
+    if (msg != null) messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = repo.catalog;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('법령 열람'),
+        actions: [
+          IconButton(
+            tooltip: '업데이트 확인',
+            onPressed: _checking ? null : () => _update(),
+            icon: _checking
+                ? const SizedBox(
+                    width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: ListView(
+        children: [
+          for (final g in catalog.groups)
+            ListTile(
+              leading: const Icon(Icons.menu_book_outlined),
+              title: Text(g.name, style: const TextStyle(fontSize: 18)),
+              subtitle: Text(g.laws.map((l) => l.name).join(' · ')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => FamilyScreen(group: g)))
+                  .then((_) => setState(() {})),
+            ),
+          if (catalog.updatedAt.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                '데이터 기준: ${catalog.updatedAt}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String docSubtitle(DocMeta d) {
+  if (d.file.isEmpty) return '데이터 준비 중';
+  final parts = <String>[
+    if (d.effectiveDate.isNotEmpty) '시행 ${formatDate(d.effectiveDate)}',
+    if (d.sample) '샘플',
+  ];
+  return parts.join(' · ');
+}

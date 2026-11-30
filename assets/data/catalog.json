@@ -1,0 +1,131 @@
+{
+  "groups": [
+    {
+      "id": "tax",
+      "name": "세법",
+      "laws": [
+        {
+          "id": "corp",
+          "name": "법인세법",
+          "docs": [
+            {
+              "id": "corp_act",
+              "kind": "법",
+              "name": "법인세법",
+              "file": "corp_act.json",
+              "version": "280349",
+              "effectiveDate": "20260701"
+            },
+            {
+              "id": "corp_decree",
+              "kind": "시행령",
+              "name": "법인세법 시행령",
+              "file": "corp_decree.json",
+              "version": "290843",
+              "effectiveDate": "20261001"
+            },
+            {
+              "id": "corp_rule",
+              "kind": "시행규칙",
+              "name": "법인세법 시행규칙",
+              "file": "corp_rule.json",
+              "version": "287787",
+              "effectiveDate": "20260701"
+            }
+          ]
+        },
+        {
+          "id": "income",
+          "name": "소득세법",
+          "docs": [
+            {
+              "id": "income_act",
+              "kind": "법",
+              "name": "소득세법",
+              "file": "income_act.json",
+              "version": "280405",
+              "effectiveDate": "20260701"
+            },
+            {
+              "id": "income_decree",
+              "kind": "시행령",
+              "name": "소득세법 시행령",
+              "file": "income_decree.json",
+              "version": "290841",
+              "effectiveDate": "20261001"
+            },
+            {
+              "id": "income_rule",
+              "kind": "시행규칙",
+              "name": "소득세법 시행규칙",
+              "file": "income_rule.json",
+              "version": "286379",
+              "effectiveDate": "20260701"
+            }
+          ]
+        },
+        {
+          "id": "vat",
+          "name": "부가가치세법",
+          "docs": [
+            {
+              "id": "vat_act",
+              "kind": "법",
+              "name": "부가가치세법",
+              "file": "vat_act.json",
+              "version": "276117",
+              "effectiveDate": "20260102"
+            },
+            {
+              "id": "vat_decree",
+              "kind": "시행령",
+              "name": "부가가치세법 시행령",
+              "file": "vat_decree.json",
+              "version": "283641",
+              "effectiveDate": "20260401"
+            },
+            {
+              "id": "vat_rule",
+              "kind": "시행규칙",
+              "name": "부가가치세법 시행규칙",
+              "file": "vat_rule.json",
+              "version": "284995",
+              "effectiveDate": "20260401"
+            }
+          ]
+        },
+        {
+          "id": "inherit",
+          "name": "상속세 및 증여세법",
+          "docs": [
+            {
+              "id": "inherit_act",
+              "kind": "법",
+              "name": "상속세 및 증여세법",
+              "file": "inherit_act.json",
+              "version": "276123",
+              "effectiveDate": "20260102"
+            },
+            {
+              "id": "inherit_decree",
+              "kind": "시행령",
+              "name": "상속세 및 증여세법 시행령",
+              "file": "inherit_decree.json",
+              "version": "290845",
+              "effectiveDate": "20261001"
+            },
+            {
+              "id": "inherit_rule",
+              "kind": "시행규칙",
+              "name": "상속세 및 증여세법 시행규칙",
+              "file": "inherit_rule.json",
+              "version": "284609",
+              "effectiveDate": "20260320"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026.11.30"
+}
