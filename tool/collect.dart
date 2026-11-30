@@ -96,14 +96,22 @@ Future<void> _downloadImages(HttpClient client, String docJson) async {
     final seq = m.group(1)!;
     final f = File('${dir.path}/$seq.img');
     if (await f.exists()) continue;
-    final req = await client.getUrl(Uri.parse('https://www.law.go.kr/flDownload.do?flSeq=$seq'));
-    final res = await req.close();
-    final bytes = await res.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
-    final isImage = (res.headers.contentType?.primaryType ?? '') == 'image';
-    if (res.statusCode == 200 && isImage && bytes.isNotEmpty) {
-      await f.writeAsBytes(bytes);
-    } else {
-      stderr.writeln('    그림 $seq 받기 실패 (HTTP ${res.statusCode})');
+    try {
+      await _retry(() async {
+        final req = await client.getUrl(Uri.parse('https://www.law.go.kr/flDownload.do?flSeq=$seq'));
+        final res = await req.close();
+        final bytes = await res.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+        if (res.statusCode >= 500) throw _Transient('HTTP ${res.statusCode}');
+        final isImage = (res.headers.contentType?.primaryType ?? '') == 'image';
+        if (res.statusCode == 200 && isImage && bytes.isNotEmpty) {
+          await f.writeAsBytes(bytes);
+        } else {
+          stderr.writeln('    그림 $seq 받기 실패 (HTTP ${res.statusCode})');
+        }
+      });
+    } catch (e) {
+      // 그림 하나 실패로 법령 전체를 실패시키지 않는다 (앱은 법제처에서 직접 받아 보여준다)
+      stderr.writeln('    그림 $seq 받기 실패: $e');
     }
   }
 }
@@ -135,17 +143,42 @@ String _readOc() {
   exit(2);
 }
 
-Future<dynamic> _getJson(HttpClient client, String url, Map<String, String> q) async {
-  final req = await client.getUrl(Uri.parse(url).replace(queryParameters: q));
-  final res = await req.close();
-  final body = await res.transform(utf8.decoder).join();
-  if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
-  final data = jsonDecode(body);
-  if (data is Map && data['result'] != null && data.length <= 2) {
-    throw '${data['result']} ${data['msg'] ?? ''}';
+/// 네트워크 순간 오류(주소 조회 실패, 연결 끊김, 서버 5xx)는 잠시 쉬었다가 다시 시도한다.
+Future<T> _retry<T>(Future<T> Function() f, {int tries = 4}) async {
+  for (var i = 1;; i++) {
+    try {
+      return await f();
+    } on _Transient catch (e) {
+      if (i >= tries) throw e.message;
+      stderr.writeln('    재시도 $i/${tries - 1}: ${e.message}');
+    } on SocketException catch (e) {
+      if (i >= tries) rethrow;
+      stderr.writeln('    재시도 $i/${tries - 1}: ${e.message}');
+    } on HttpException catch (e) {
+      if (i >= tries) rethrow;
+      stderr.writeln('    재시도 $i/${tries - 1}: ${e.message}');
+    }
+    await Future<void>.delayed(Duration(seconds: 5 * i));
   }
-  return data;
 }
+
+class _Transient implements Exception {
+  final String message;
+  _Transient(this.message);
+}
+
+Future<dynamic> _getJson(HttpClient client, String url, Map<String, String> q) => _retry(() async {
+      final req = await client.getUrl(Uri.parse(url).replace(queryParameters: q));
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode >= 500) throw _Transient('HTTP ${res.statusCode}');
+      if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
+      final data = jsonDecode(body);
+      if (data is Map && data['result'] != null && data.length <= 2) {
+        throw '${data['result']} ${data['msg'] ?? ''}';
+      }
+      return data;
+    });
 
 /// 법령명이 정확히 일치하는 현행 법령을 찾는다.
 Future<Map<String, dynamic>> _search(HttpClient client, String oc, String name) async {
