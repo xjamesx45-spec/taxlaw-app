@@ -1,7 +1,9 @@
-# 매월 1일 아침(한국시간 09:00) 한국공인회계사회 게시판에 새 회계감사기준 전문이 올라왔는지 확인하고,
-# 새 전문이면 받아서 assets/data/ksa_*.json 과 catalog.json 을 저장소에 올린다.
-# 출처: 한국공인회계사회 회계감사기준 (kicpa.or.kr)
-name: 회계감사기준 업데이트
+# 매월 1일 아침(한국시간 09:00)
+#  - 한국공인회계사회 게시판에 새 회계감사기준 전문이 올라왔으면 받아서 assets/data/ksa_*.json
+#  - 한국회계기준원 홈페이지에서 바뀐 K-IFRS·일반기업회계기준(개념체계 포함) 파일을 받아서 assets/data/kifrs_*.json, kgaap_*.json
+# 바뀐 것이 있으면 catalog.json 과 함께 저장소에 올린다.
+# 출처: 한국공인회계사회 회계감사기준 (kicpa.or.kr), 한국회계기준원 (kasb.or.kr)
+name: 회계감사기준·회계기준 업데이트
 on:
   schedule:
     - cron: '0 0 1 * *'
@@ -22,13 +24,17 @@ jobs:
       - run: flutter pub get
       - name: 회계감사기준 받기
         run: dart run tool/collect_ksa.dart
+        continue-on-error: true
+      - name: 회계기준 받기 (K-IFRS, 일반기업회계기준)
+        run: dart run tool/collect_kasb.dart
+        continue-on-error: true
       - name: 바뀐 것이 있으면 올리기
         run: |
           if [ -n "$(git status --porcelain -- assets/data)" ]; then
             git config user.name "law-update-bot"
             git config user.email "actions@users.noreply.github.com"
             git add assets/data
-            git commit -m "회계감사기준 데이터 업데이트 $(date +%Y-%m-%d)"
+            git commit -m "회계감사기준·회계기준 데이터 업데이트 $(date +%Y-%m-%d)"
             git pull --rebase
             git push
           fi
