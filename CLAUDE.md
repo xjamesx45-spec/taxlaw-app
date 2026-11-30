@@ -1,6 +1,6 @@
 # 세법 조문 앱 — 작업 메모
 
-개인용 안드로이드 앱(Flutter). 법인세법·소득세법·부가가치세법·상속세 및 증여세법과 각 시행령·시행규칙을 조문 단위로 보고, 조문 속 인용(제○조제○항)을 눌러 이동한다. 사용자는 세무·회계 실무자이고 한국어로 소통한다.
+개인용 안드로이드·Windows 데스크톱 앱(Flutter). 법인세법·소득세법·부가가치세법·상속세 및 증여세법과 각 시행령·시행규칙을 조문 단위로 보고, 조문 속 인용(제○조제○항)을 눌러 이동한다. 사용자는 세무·회계 실무자이고 한국어로 소통한다.
 
 ## 구조
 - `lib/` 앱
@@ -24,12 +24,15 @@ dart tool/collect.dart            # 개정된 법령만 받기 (--force: 전부)
 dart tool/check.dart              # 데이터 점검 / dart tool/check.dart corp_decree 19-2
 flutter test
 flutter build apk --release --dart-define-from-file=tool/.app_secrets.json
+flutter build windows --release --dart-define-from-file=tool/.app_secrets.json   # → build\windows\x64\runner\Release\taxlaw_app.exe
 ```
 
 ## 주의
 - 릴리스 빌드에는 `AndroidManifest.xml`의 INTERNET 권한이 필요하다 (빠지면 업데이트·AI 검색 실패)
 - 법제처 API 오류 문구 "사용자 정보 검증에 실패"는 OC 값이 틀린 경우에도 나온다 (IP 등록은 필요 없었다)
 - GitHub Actions가 `assets/data`를 커밋하므로 작업 전 `git pull` 할 것
+- Windows 빌드에는 Visual Studio("C++를 사용한 데스크톱 개발")와 Windows 개발자 모드가 필요하다
+- `windows/runner/*.cpp`에는 한글을 직접 쓰지 말 것 (MSVC가 코드 페이지 949로 읽어 경고→빌드 실패). 창 제목은 `\uXXXX`로 이스케이프
 
 ## 다음 후보 기능
 역참조(이 조문을 인용하는 시행령·시행규칙), 즐겨찾기·메모, 개정 알림·신구 비교, 별표·서식, 기본통칙·예규·심판례, 플레이스토어 내부 테스트 배포
