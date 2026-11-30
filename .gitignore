@@ -50,3 +50,4 @@ app.*.map.json
 # 법제처 인증키, 자동 업데이트 로그
 tool/.law_oc
 
+tool/.app_secrets.json
