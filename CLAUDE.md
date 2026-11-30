@@ -6,7 +6,7 @@
 - `lib/` 앱
   - `models.dart` 데이터 구조, `repository.dart` 데이터 읽기·업데이트(앱 실행 시 GitHub의 catalog.json 확인 → 개정분만 내려받기)
   - `linker.dart` 인용 분석 (같은 조, 나열 이어받기, 법/영/규칙 약칭, 「법령명」, 동법). 테스트: `test/linker_test.dart`
-  - `search.dart` 폰 안 검색 (띄어쓰기 무시, 조사 제거, 동의어, 조문 번호), `ai_search.dart` AI 검색 클라이언트
+  - `search.dart` 폰 안 검색 (띄어쓰기 무시, 조사 제거, 동의어, 조문 번호), `ai_search.dart` AI 질문 (영역 판단 tax/audit → 검색어 → 앱 검색 → 원문으로 답변·충분한지 판정 → 부족하거나 근거가 원문에 없으면 최대 2번 더 찾기). 테스트: `test/ai_search_test.dart`(가짜 서버)
   - `screens/` 화면, `widgets/law_text.dart` 링크 표시, `widgets/law_image.dart` 수식 그림
 - `tool/collect.dart` 법제처 Open API 수집기 → `assets/data/*.json`, `assets/data/img/*.img`
 - `tool/check.dart` 받은 데이터의 조문 구조·인용 링크 점검 (현재 인용 약 1.6만 개 중 99.8% 대상 존재)
@@ -15,7 +15,7 @@
   - `tool/docx_reader.dart` Word 자동번호 계산. 규칙(시작 번호 재지정은 번호가 처음 쓰일 때 그 수준 이하에만 적용, 구역 나누기만 있는 빈 문단은 세지 않음, 번호가 줄어드는 원문 결함은 앞 번호+1)은 2026 전문의 목차 문단 범위·본문 상호 인용과 대조해 정했다. 표 안에 번호 문단이 있으면 2단 배치용 표로 보고 풀어서 읽는다
   - 데이터: 소제목 하나 = Article(`label` "문단 15", `key` "s3", `keys` ["p15"]), 번호 문단 = Paragraph(`id` "15"/"A21"), (a)(i) = Item/SubItem, 보론 = Article(`keys` ["app1"]). 인용은 `linker.dart`의 `linkifyKsa` (LinkTarget 키 "p15", "pA21", "app1", 기준서 첫 화면은 "")
   - 출처 표시(`source`)를 목록 위와 본문 끝에 보여 준다. 사용자가 비상업적 이용·출처 표시 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
-- `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다
+- `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다. 고치면 Cloudflare 대시보드에 코드를 붙여 넣어 배포해야 한다 (깃 push만으로는 반영 안 됨)
 
 ## 깃에 없는 파일 (PC마다 직접 복사)
 - `tool/.law_oc` 법제처 API 인증키(OC)

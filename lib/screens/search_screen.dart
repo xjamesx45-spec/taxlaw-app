@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ai_search.dart';
 import '../linker.dart';
+import '../models.dart';
 import '../repository.dart';
 import '../search.dart';
 import '../widgets/law_text.dart';
@@ -32,7 +33,7 @@ class _SearchScreenState extends State<SearchScreen> {
   late final Future<SearchIndex> _index = _repo.searchIndex();
 
   SearchMode _mode = SearchMode.normal;
-  String? _family; // null = 전체 세법
+  String? _family; // null = 전체 (세법 + 회계감사기준)
   Timer? _debounce;
   bool _busy = false;
 
@@ -44,6 +45,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _partial = false; // 모든 단어가 들어간 조문이 없어 일부만 일치하는 결과
   String? _searched;
   String? _answer; // AI 답변
+  AiAnswer? _ai; // AI 답변 전체 (영역, 추가 검색 횟수 등)
   String? _step; // AI 진행 상황
 
   @override
@@ -120,6 +122,12 @@ class _SearchScreenState extends State<SearchScreen> {
         catalog: _repo.catalog,
         docIds: _docIds,
         scopeNames: family == null ? const [] : [family.name],
+        // 범위를 고르면 그 영역, "전체"면 AI가 질문을 보고 세법/회계감사기준을 정한다
+        domain: family == null
+            ? null
+            : family.docs.any((d) => d.kind == ksaKind)
+                ? AiDomain.audit
+                : AiDomain.tax,
         onStep: (s) {
           if (mounted) setState(() => _step = s);
         },
@@ -130,6 +138,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _groups = [for (final k in r.queries) ...parseQuery(k)];
         _aiKeywords = r.queries;
         _answer = r.answer;
+        _ai = r;
         _aiPicks = r.cited;
         _hits = [
           for (final s in r.sources)
@@ -296,13 +305,15 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.all(24),
         child: Text(
           _mode == SearchMode.ai
-              ? 'AI가 질문을 이해해 관련 조문을 찾아 읽고, 조문을 근거로 답합니다.\n'
+              ? 'AI가 질문을 이해해 관련 조문·기준서 문단을 찾아 읽고, 원문을 근거로 답합니다.\n'
+                  '찾은 원문이 답과 맞지 않으면 다른 검색어로 더 찾아 보완합니다.\n'
                   '회계 용어로 물어봐도 세법 용어로 바꿔 찾습니다.\n\n'
                   '예) 연금충당부채는 세법상 어떻게 처리돼?\n'
                   '예) 임원 퇴직금은 얼마까지 비용으로 인정돼?\n'
-                  '예) 부가가치세법에서 간이과세자 기준은?\n\n'
-                  '위의 세법 선택으로 찾을 범위를 좁힐 수 있습니다.\n'
-                  'AI 답변은 틀릴 수 있으니 근거 조문 원문을 꼭 확인하세요.'
+                  '예) 핵심감사사항은 어떻게 결정해?\n'
+                  '예) 계속기업 불확실성이 있으면 감사보고서에 뭘 써야 해?\n\n'
+                  '위에서 범위를 고르면 그 안에서만 찾습니다. "전체"면 AI가 세법·회계감사기준 중 맞는 쪽을 고릅니다.\n'
+                  'AI 답변은 틀릴 수 있으니 근거 원문을 꼭 확인하세요.'
               : '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
                   '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
                   '조문 번호로도 찾을 수 있습니다.\n'
@@ -356,11 +367,13 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _answerCard(String answer, ColorScheme scheme) {
     final catalog = _repo.catalog;
-    // 답변 속 「법령명」 제○조 표기를 눌러 이동할 수 있게 한다
+    // 답변 속 「법령명」 제○조, "감사기준서 315 문단 12" 표기를 눌러 이동할 수 있게 한다
+    final audit = _ai?.domain == AiDomain.audit;
     final ctx = LinkContext(
       docId: answerDocId,
-      kind: '',
+      kind: audit ? ksaKind : '',
       articleKey: '',
+      standardDocId: (no) => catalog.docById('ksa_$no')?.id,
       resolveName: (n) => catalog.docByName(n)?.id,
       familyOf: (id) {
         final m = catalog.docById(id);
@@ -387,7 +400,18 @@ class _SearchScreenState extends State<SearchScreen> {
                   linkContext: ctx,
                   style: TextStyle(fontSize: 15.5, height: 1.65, color: scheme.onSurface)),
               const SizedBox(height: 10),
-              Text('AI 답변은 틀릴 수 있습니다. 아래 근거 조문 원문을 꼭 확인하세요.',
+              if (_ai != null && (_ai!.retries > 0 || !_ai!.sufficient))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                      [
+                        if (_ai!.retries > 0) '근거가 부족해 ${_ai!.retries}번 더 찾아 보완한 답변입니다.',
+                        if (!_ai!.sufficient) '찾은 원문만으로는 충분히 답하지 못했습니다.',
+                      ].join(' '),
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                ),
+              Text(
+                  'AI 답변은 틀릴 수 있습니다. 아래 근거 ${audit ? '문단' : '조문'} 원문을 꼭 확인하세요.',
                   style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             ],
           ),

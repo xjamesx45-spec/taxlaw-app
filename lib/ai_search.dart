@@ -1,7 +1,9 @@
-// AI 질문: 질문 → (AI) 검색어 만들기 → (앱) 조문 검색 → (AI) 조문을 읽고 답변 → 부족하면 한 번 더 찾기
+// AI 질문: 질문 → (AI) 영역 판단·검색어 만들기 → (앱) 조문·문단 검색 → (AI) 원문을 읽고 답변 + 충분한지 판정
+//          → 부족하거나 근거가 찾은 원문과 맞지 않으면 (AI) 다른 검색어 → (앱) 추가 검색 → 다시 답변 (최대 2회)
 //
-// AI는 조문 원문을 직접 갖고 있지 않다. 앱이 폰 안에서 찾은 조문 원문을 보내고,
+// AI는 조문 원문을 직접 갖고 있지 않다. 앱이 폰 안에서 찾은 원문을 보내고,
 // AI는 그 원문만 근거로 답하도록 지시한다 (server/ai-search-worker.js).
+// 세법(tax)과 회계감사기준(audit) 두 영역을 다룬다.
 
 import 'dart:async';
 import 'dart:convert';
@@ -19,23 +21,49 @@ class AiSearchException implements Exception {
   String toString() => message;
 }
 
+/// AI 질문의 영역
+enum AiDomain {
+  tax('tax'),
+  audit('audit');
+
+  final String code;
+  const AiDomain(this.code);
+
+  static AiDomain? of(String? code) => values.where((d) => d.code == code).firstOrNull;
+
+  /// 이 영역에 속한 문서인지
+  bool contains(DocMeta m) => (m.kind == ksaKind) == (this == audit);
+}
+
 class AiAnswer {
   final String answer;
+  final AiDomain domain;
 
-  /// AI가 답변 근거로 든 조문 (앱에 실제로 있는 것만)
+  /// AI가 답변 근거로 든 조문·문단 (앱에 실제로 있는 것만)
   final List<SearchHit> cited;
 
   /// AI에게 읽힌 조문 전체
   final List<SearchHit> sources;
 
-  /// AI가 만든 검색어
+  /// AI가 만든 검색어 (추가 검색어 포함)
   final List<String> queries;
 
-  AiAnswer(this.answer, this.cited, this.sources, this.queries);
+  /// 추가 검색 횟수 (0이면 처음 찾은 원문만으로 답함)
+  final int retries;
+
+  /// AI가 찾은 원문만으로 충분히 답했다고 판정했는지
+  final bool sufficient;
+
+  AiAnswer(this.answer, this.domain, this.cited, this.sources, this.queries,
+      {this.retries = 0, this.sufficient = true});
 }
 
+/// 중계 서버 호출 (테스트에서는 가짜로 바꿔 끼운다)
+typedef AiPost = Future<Map<String, dynamic>> Function(Map<String, dynamic> body, Duration timeout);
+
 const _maxSources = 16; // 첫 답변에 읽힐 조문 수
-const _maxExtra = 8; // 추가 검색으로 더 읽힐 조문 수
+const _maxExtra = 8; // 추가 검색 한 번에 더 읽힐 조문 수
+const maxAiRetries = 2; // 추가 검색 최대 횟수
 const _maxCharsPerArticle = 5000;
 const _maxTotalChars = 90000;
 
@@ -77,17 +105,32 @@ List<String> _strs(dynamic v) =>
     [for (final x in (v as List? ?? [])) if (x is String && x.trim().isNotEmpty) x.trim()];
 
 /// 질문에 대한 AI 답변을 만든다. [onStep]으로 진행 상황을 알린다.
+/// [domain]이 없으면(검색 범위 "전체") AI가 질문을 보고 세법/회계감사기준을 정한다.
 Future<AiAnswer> askAiAnswer(
   String question, {
   required SearchIndex index,
   required Catalog catalog,
   Set<String>? docIds,
   List<String> scopeNames = const [],
+  AiDomain? domain,
   required void Function(String) onStep,
+  AiPost post = _post,
 }) async {
-  // 1) 검색어 만들기
+  // 1) 영역 판단·검색어 만들기
   onStep('질문을 분석해 검색어를 만드는 중…');
-  final plan = await _post({'mode': 'plan', 'q': question, 'laws': scopeNames}, const Duration(seconds: 40));
+  final plan = await post({
+    'mode': 'plan',
+    'q': question,
+    'laws': scopeNames,
+    'domain': domain?.code ?? 'auto',
+  }, const Duration(seconds: 40));
+  final dom = domain ?? AiDomain.of(plan['domain'] as String?) ?? AiDomain.tax;
+  // 검색 범위: 고른 범위가 있으면 그것, 없으면 판단한 영역의 문서 전체
+  final scope = docIds ??
+      {
+        for (final m in catalog.allDocs)
+          if (dom.contains(m)) m.id
+      };
   final queries = _strs(plan['queries']);
   final suggested = _strs(plan['articles']);
   if (queries.isEmpty && suggested.isEmpty) {
@@ -95,40 +138,64 @@ Future<AiAnswer> askAiAnswer(
   }
 
   // 2) 앱에서 검색
-  onStep('검색어 ${queries.length}개로 조문을 찾는 중…');
-  final picked = _collect(index, catalog, queries, suggested, docIds, _maxSources, const {});
+  onStep('검색어 ${queries.length}개로 ${dom == AiDomain.audit ? '기준서 문단' : '조문'}을 찾는 중…');
+  final picked = _collect(index, catalog, queries, suggested, scope, _maxSources, const {});
   if (picked.isEmpty) {
-    throw AiSearchException('관련 조문을 찾지 못했습니다.\nAI 검색어: ${queries.join(', ')}');
+    throw AiSearchException('관련 ${dom == AiDomain.audit ? '문단' : '조문'}을 찾지 못했습니다.\n'
+        'AI 검색어: ${queries.join(', ')}');
   }
 
-  // 3) 조문을 읽고 답변
-  onStep('조문 ${picked.length}개를 읽고 답변을 작성하는 중…');
-  var result = await _answer(question, picked, queries);
+  // 3) 원문을 읽고 답변 + 충분한지 판정
+  onStep('${_unit(dom)} ${picked.length}개를 읽고 답변을 작성하는 중…');
+  var result = await _answer(post, question, dom, picked, queries);
+  final tried = {...queries};
 
-  // 4) AI가 더 필요하다고 하면 한 번 더 찾아서 다시 답변
-  final more = _strs(result['more_queries']);
-  if (more.isNotEmpty) {
+  // 4) 답이 부족하거나 근거가 찾은 원문과 맞지 않으면 다른 검색어로 더 찾아 다시 답변
+  var retries = 0;
+  while (retries < maxAiRetries) {
+    final sufficient = result['sufficient'] != false;
+    final unmatched = _unmatchedCitations(index, catalog, result, picked);
+    if (sufficient && unmatched.isEmpty) break;
+    final more = [
+      for (final q in _strs(result['more_queries']))
+        if (tried.add(q)) q,
+    ];
+    // 근거로 든 조문·문단이 찾은 원문에 없으면 그것부터 직접 찾아 넣는다
     final have = {for (final h in picked) _key(h)};
-    final extra = _collect(index, catalog, more, const [], docIds, _maxExtra, have);
-    if (extra.isNotEmpty) {
-      picked.addAll(extra);
-      queries.addAll(more);
-      onStep('조문 ${extra.length}개를 더 찾아 답변을 보완하는 중…');
-      result = await _answer(question, picked, queries);
-    }
+    final extra = _collect(index, catalog, more, unmatched, scope, _maxExtra, have);
+    if (extra.isEmpty) break;
+    retries++;
+    picked.addAll(extra);
+    queries.addAll(more);
+    onStep('답과 맞는 근거가 부족해 ${_unit(dom)} ${extra.length}개를 더 찾아 다시 답변하는 중… '
+        '($retries/$maxAiRetries)');
+    result = await _answer(post, question, dom, picked, queries);
   }
 
   final answer = (result['answer'] as String? ?? '').trim();
   if (answer.isEmpty) throw AiSearchException('AI가 답변을 만들지 못했습니다. 다시 시도해 주세요.');
   final cited = <SearchHit>[];
   for (final name in _strs(result['cited'])) {
-    final h = _resolve(index, catalog, name);
+    final h = resolveCitation(index, catalog, name);
     if (h != null && !cited.any((c) => _key(c) == _key(h))) cited.add(h);
   }
-  return AiAnswer(answer, cited, picked, queries);
+  return AiAnswer(answer, dom, cited, picked, queries,
+      retries: retries, sufficient: result['sufficient'] != false);
 }
 
+String _unit(AiDomain d) => d == AiDomain.audit ? '문단' : '조문';
+
 String _key(SearchHit h) => '${h.doc.id}|${h.articleIndex}';
+
+/// AI가 근거로 든 것 중 실제로 있지만 AI에게 읽히지 않은 조문·문단 (답과 원문이 어긋난 신호)
+List<String> _unmatchedCitations(
+    SearchIndex index, Catalog catalog, Map<String, dynamic> result, List<SearchHit> picked) {
+  final have = {for (final h in picked) _key(h)};
+  return [
+    for (final name in _strs(result['cited']))
+      if (resolveCitation(index, catalog, name) case final h? when !have.contains(_key(h))) name,
+  ];
+}
 
 /// AI가 준 검색어와 추천 조문으로 읽힐 조문을 고른다.
 /// 추천 조문(실제로 있는 것만)을 먼저, 그다음 여러 검색어에서 자주·높게 나온 조문 순.
@@ -152,7 +219,7 @@ List<SearchHit> _collect(
   }
 
   for (final name in suggested) {
-    final h = _resolve(index, catalog, name);
+    final h = resolveCitation(index, catalog, name);
     if (h != null) add(h, 100);
   }
   for (final q in queries) {
@@ -171,8 +238,25 @@ List<SearchHit> _collect(
   return [for (final k in keys.take(limit)) hitOf[k]!];
 }
 
-SearchHit? _resolve(SearchIndex index, Catalog catalog, String name) {
-  final m = RegExp(r'^\s*「?\s*(.+?)\s*」?\s*제\s*(\d+)\s*조(?:\s*의\s*(\d+))?').firstMatch(name);
+final _lawCiteRe = RegExp(r'^\s*「?\s*(.+?)\s*」?\s*제\s*(\d+)\s*조(?:\s*의\s*(\d+))?');
+final _ksaCiteRe = RegExp(r'감사기준서\s*(\d{3,4})\s*(?:의\s*)?(?:문단\s*(A?\d+)|보론\s*(\d+))?');
+
+/// "법인세법 시행령 제44조의2", "감사기준서 315 문단 A21", "감사기준서 600 보론 2" → 앱의 조문·문단.
+/// 문단은 그 문단이 든 소제목(조문)을 가리키고, 그 문단을 강조하도록 para를 채운다.
+/// 기준서 번호만 있으면(문단 없음) 너무 넓어서 null.
+SearchHit? resolveCitation(SearchIndex index, Catalog catalog, String name) {
+  final k = _ksaCiteRe.firstMatch(name);
+  if (k != null) {
+    final doc = index.docs.where((d) => d.id == 'ksa_${k.group(1)}').firstOrNull;
+    if (doc == null || (k.group(2) == null && k.group(3) == null)) return null;
+    final key = k.group(2) != null ? 'p${k.group(2)}' : 'app${k.group(3)}';
+    final i = doc.indexOfKey(key);
+    if (i < 0) return null;
+    final para = k.group(2) != null ? doc.articles[i].paragraphOrdinal(k.group(2)!) : null;
+    return SearchHit(
+        doc: doc, articleIndex: i, para: para, item: null, snippet: '', score: 0, matchedGroups: 0);
+  }
+  final m = _lawCiteRe.firstMatch(name);
   if (m == null) return null;
   final meta = catalog.docByName(m.group(1)!);
   if (meta == null) return null;
@@ -182,7 +266,19 @@ SearchHit? _resolve(SearchIndex index, Catalog catalog, String name) {
   return SearchHit(doc: doc, articleIndex: i, para: null, item: null, snippet: '', score: 0, matchedGroups: 0);
 }
 
-Future<Map<String, dynamic>> _answer(String question, List<SearchHit> hits, List<String> queries) {
+/// AI에게 보낼 원문의 머리표. 답변에서 그대로 인용 표기로 쓰도록 형식을 맞춘다.
+String sourceRef(SearchHit h) {
+  final d = h.doc;
+  if (d.isKsa) {
+    final a = h.article;
+    final title = a.title.isEmpty ? '' : ' — ${a.title}';
+    return '${d.name} 「${d.title}」$title (${a.label.isEmpty ? '머리말' : a.label})';
+  }
+  return '「${d.name}」 ${h.article.heading}';
+}
+
+Future<Map<String, dynamic>> _answer(
+    AiPost post, String question, AiDomain domain, List<SearchHit> hits, List<String> queries) {
   final terms = queries.expand((q) => parseQuery(q)).expand((g) => g).toSet();
   var total = 0;
   final sources = <Map<String, String>>[];
@@ -190,9 +286,10 @@ Future<Map<String, dynamic>> _answer(String question, List<SearchHit> hits, List
     final text = articleText(h.article, terms);
     if (total + text.length > _maxTotalChars) break;
     total += text.length;
-    sources.add({'ref': '「${h.doc.name}」 ${h.article.heading}', 'text': text});
+    sources.add({'ref': sourceRef(h), 'text': text});
   }
-  return _post({'mode': 'answer', 'q': question, 'sources': sources}, const Duration(seconds: 90));
+  return post({'mode': 'answer', 'domain': domain.code, 'q': question, 'sources': sources},
+      const Duration(seconds: 90));
 }
 
 /// 조문 전체를 글로 펼친다. 너무 긴 조문은 앞부분과 검색어가 들어간 항·호 위주로 줄인다.

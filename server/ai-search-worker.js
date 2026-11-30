@@ -2,9 +2,11 @@
 //
 // 앱 → 이 서버 → Gemini API. Gemini 키는 이 서버의 비밀값(GEMINI_API_KEY)에만 있고 앱에는 없다.
 // 조문 검색은 앱이 폰 안에서 하고, 이 서버는 AI에게 두 가지 일을 시킨다.
-//   mode "plan"   : 질문 → 앱에서 돌릴 검색어 여러 개 + 짐작되는 조문
-//   mode "answer" : 질문 + 앱이 찾아 보낸 조문 원문 → 조문에 근거한 답변 (+ 부족하면 추가 검색어)
+//   mode "plan"   : 질문 → 앱에서 돌릴 검색어 여러 개 + 짐작되는 조문·문단
+//   mode "answer" : 질문 + 앱이 찾아 보낸 원문 → 원문에 근거한 답변 + 충분한지 판정(sufficient)
+//                   + 부족하면 추가 검색어(more_queries). 앱은 부족하면 더 찾아 최대 2번 다시 묻는다
 //   (mode 없음)   : 예전 앱용. 검색어(keywords) + 추천 조문(articles)
+// domain: "tax"(세법, 기본) / "audit"(회계감사기준) / "auto"(plan에서 AI가 질문을 보고 정함)
 //
 // 설정값 (Cloudflare 대시보드 → Worker → Settings → Variables and Secrets)
 //   GEMINI_API_KEY       (Secret, 필수)  Google AI Studio에서 발급한 키
@@ -40,9 +42,65 @@ const ANSWER_INSTRUCTION = `너는 한국 세법 전문가다. 사용자 질문�
 3. 사용자가 쓴 용어(예: 회계 용어)와 조문의 용어가 다르면 처음에 그 관계를 한 줄로 설명한다.
 4. 구성: 첫 줄에 핵심 결론 1~2문장 → 이어서 요건·계산·절차를 항목(- )으로 정리 → 마지막에 "근거:" 줄에 조문 나열.
    마크다운 제목(#)이나 표는 쓰지 않는다. 문단은 줄바꿈으로 구분한다.
-5. 조문 원문만으로 답할 수 없고 다른 조문이 더 필요하면 more_queries에 추가 검색어(1~3단어) 2~5개를 넣는다. 충분하면 빈 배열.
-6. cited: 답변에서 근거로 쓴 조문을 "법인세법 시행령 제44조의2" 형식으로 나열한다.
-JSON만 출력: {"answer": "...", "cited": [...], "more_queries": [...]}`;
+5. sufficient: 받은 조문 원문만으로 질문에 정확하고 빠짐없이 답했으면 true. 원문이 질문과 어긋나거나(다른 주제·다른 세목의 조문)
+   핵심 요건·금액·비율의 근거 조문이 빠져 있으면 false.
+6. more_queries: sufficient가 false일 때, 빠진 근거를 찾을 새 검색어(1~3단어) 2~5개. 이미 받은 조문에 쓰인 용어와 다른 각도로.
+   충분하면 빈 배열.
+7. cited: 답변에서 근거로 쓴 조문을 "법인세법 시행령 제44조의2" 형식으로 나열한다.
+JSON만 출력: {"answer": "...", "cited": [...], "sufficient": true, "more_queries": [...]}`;
+
+// ── 회계감사기준(감사기준서) ──
+
+const AUDIT_SCOPE = '한국공인회계사회 회계감사기준 전문(감사기준서 200~720, 1100 내부회계관리제도의 감사, 1200 소규모기업 재무제표 감사)';
+
+const AUDIT_TERMS = `   예) KAM → 핵심감사사항 / 계속기업가정 → 계속기업 / 감사의견 거절 → 의견거절 / 한정의견 → 한정의견, 감사의견의 변형
+       부정 → 부정위험, 경영진의 통제무력화 / 중요성 기준금액 → 중요성, 수행중요성 / 샘플링 → 표본감사
+       조회서 → 외부조회 / 경영진확인서 → 서면진술 / 후속사건 → 후속사건, 재무제표일 후 / 특관자 → 특수관계자
+       그룹감사·연결감사 → 그룹재무제표, 부문감사인 / IT통제 → 일반 IT통제, 정보처리 통제
+   감사기준서는 문단 번호(1., 2., A1., A2.)로 되어 있다. 요구사항 문단은 "~하여야 한다"로 쓰이고, A문단은 적용 및 설명자료다.`;
+
+const AUDIT_PLAN = `너는 한국 회계감사기준(감사기준서) 검색 전문가다. 대상: ${AUDIT_SCOPE}.
+사용자 질문에 답하는 데 필요한 문단을 앱 안의 단어 검색으로 찾을 수 있도록 검색어를 만든다.
+앱 검색은 "문단에 실제로 그 글자가 있어야" 찾는다. 그래서 다음이 가장 중요하다.
+
+1. 실무 용어·영문 약어·줄임말을 감사기준서에 실제로 쓰이는 용어로 바꾼다.
+${AUDIT_TERMS}
+2. queries: 서로 다른 각도의 검색어 4~8개. 각 검색어는 1~3단어(띄어쓰기로 구분, 모든 단어가 들어간 문단을 찾음). 조사·어미는 붙이지 않는다.
+   좁은 것(예: "핵심감사사항 결정")과 넓은 것(예: "핵심감사사항")을 섞는다.
+3. articles: 관련 있다고 꽤 확신하는 문단 0~6개. "감사기준서 701 문단 9"처럼 기준서 번호 + 문단 번호(요구사항은 숫자, 설명자료는 A숫자).
+JSON만 출력: {"queries": [...], "articles": [...]}`;
+
+const AUDIT_ANSWER = `너는 한국 회계감사기준 전문가(공인회계사)다. 사용자 질문에 아래 "감사기준서 원문"만 근거로 한국어로 답한다.
+
+규칙:
+1. 원문에 있는 내용만 근거로 삼는다. 원문에 없는 내용(기억에 의존한 절차·기준·비율)은 쓰지 않는다.
+   원문만으로 답이 부족하면 그 사실을 분명히 말한다.
+2. 근거는 반드시 "감사기준서 701 문단 9", "감사기준서 315 문단 A21"처럼 기준서 번호 + 문단 번호로 쓴다.
+   (원문 각 문단 앞의 "9.", "A21." 이 문단 번호다. 앱이 이 표기를 눌러서 이동할 수 있는 링크로 바꾼다.)
+   요구사항 문단(숫자)과 적용 및 설명자료(A문단)를 구분해, 감사인이 반드시 해야 하는 것은 요구사항 문단을 근거로 든다.
+3. 사용자가 쓴 용어(예: KAM)와 기준서 용어가 다르면 처음에 그 관계를 한 줄로 설명한다.
+4. 구성: 첫 줄에 핵심 결론 1~2문장 → 이어서 감사인이 할 일·판단 기준을 항목(- )으로 정리 → 마지막에 "근거:" 줄에 문단 나열.
+   마크다운 제목(#)이나 표는 쓰지 않는다. 문단은 줄바꿈으로 구분한다.
+5. sufficient: 받은 원문만으로 질문에 정확하고 빠짐없이 답했으면 true. 원문이 질문과 어긋나거나(다른 주제의 문단)
+   핵심 요구사항 문단이 빠져 있으면 false.
+6. more_queries: sufficient가 false일 때, 빠진 근거를 찾을 새 검색어(1~3단어) 2~5개. 이미 받은 원문에 쓰인 용어와 다른 각도로.
+   충분하면 빈 배열.
+7. cited: 답변에서 근거로 쓴 문단을 "감사기준서 701 문단 9" 형식으로 나열한다.
+JSON만 출력: {"answer": "...", "cited": [...], "sufficient": true, "more_queries": [...]}`;
+
+// domain "auto": 질문이 세법인지 회계감사기준인지부터 정한다
+const AUTO_PLAN = `너는 한국 세법과 회계감사기준 검색 전문가다.
+먼저 질문이 세법(${SCOPE}) 질문이면 domain을 "tax", 회계감사(감사인의 감사절차·감사보고서·감사의견·내부회계관리제도 감사 등,
+${AUDIT_SCOPE}) 질문이면 "audit"로 정한다. 애매하면 질문의 주체가 감사인이면 "audit", 납세자·과세면 "tax".
+그다음 정한 domain에 맞게 아래 규칙으로 검색어를 만든다.
+
+[tax 규칙]
+${PLAN_INSTRUCTION.split('\n').slice(1, -1).join('\n')}
+
+[audit 규칙]
+${AUDIT_PLAN.split('\n').slice(1, -1).join('\n')}
+
+JSON만 출력: {"domain": "tax" 또는 "audit", "queries": [...], "articles": [...], "laws": [...]}`;
 
 const LEGACY_INSTRUCTION = `너는 한국 세법 조문 검색 도우미다. 대상 법령: ${SCOPE}.
 사용자의 질문을 조문에서 찾기 위한 검색어로 바꾼다. 회계·실무 용어는 세법 조문 용어로 바꾼다.
@@ -115,12 +173,14 @@ export default {
 
     const planModel = env.GEMINI_MODEL || DEFAULT_MODEL;
     const answerModel = env.GEMINI_ANSWER_MODEL || planModel;
+    // 예전 앱은 domain을 보내지 않는다 → 세법
+    const domain = ['tax', 'audit', 'auto'].includes(body.domain) ? body.domain : 'tax';
     let call;
     if (body.mode === 'plan') {
       const scope = strings(body.laws, 4);
       call = {
         model: planModel,
-        instruction: PLAN_INSTRUCTION,
+        instruction: domain === 'audit' ? AUDIT_PLAN : domain === 'auto' ? AUTO_PLAN : PLAN_INSTRUCTION,
         userText: scope.length ? `[찾을 범위: ${scope.join(', ')}]\n${question}` : question,
         maxTokens: 1500,
         thinking: 'LOW',
@@ -131,10 +191,11 @@ export default {
       const text = sources
         .map((s) => `### ${String(s.ref || '')}\n${String(s.text || '').slice(0, 6000)}`)
         .join('\n\n');
+      const audit = domain === 'audit';
       call = {
         model: answerModel,
-        instruction: ANSWER_INSTRUCTION,
-        userText: `질문: ${question}\n\n조문 원문:\n\n${text}`,
+        instruction: audit ? AUDIT_ANSWER : ANSWER_INSTRUCTION,
+        userText: `질문: ${question}\n\n${audit ? '감사기준서 원문' : '조문 원문'}:\n\n${text}`,
         maxTokens: 8192,
         thinking: 'MEDIUM',
       };
@@ -153,13 +214,22 @@ export default {
       return json({ error: 'parse' }, 502);
     }
     if (body.mode === 'plan') {
-      return json({ queries: strings(out.queries, 10), articles: strings(out.articles, 8), laws: strings(out.laws, 4) });
+      const planned = domain === 'auto' ? (out.domain === 'audit' ? 'audit' : 'tax') : domain;
+      return json({
+        domain: planned,
+        queries: strings(out.queries, 10),
+        articles: strings(out.articles, 8),
+        laws: strings(out.laws, 4),
+      });
     }
     if (body.mode === 'answer') {
+      const more = strings(out.more_queries, 6);
       return json({
         answer: typeof out.answer === 'string' ? out.answer : '',
         cited: strings(out.cited, 15),
-        more_queries: strings(out.more_queries, 6),
+        // 판정이 없으면 추가 검색어가 있는지로 짐작한다
+        sufficient: typeof out.sufficient === 'boolean' ? out.sufficient : more.length === 0,
+        more_queries: more,
       });
     }
     return json({ keywords: strings(out.keywords, 8), articles: strings(out.articles, 5) });
