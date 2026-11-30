@@ -6,18 +6,24 @@ class Settings {
   Settings._();
   static final instance = Settings._();
 
-  final fontSize = ValueNotifier<double>(16);
+  static const defaultFontSize = 16.0;
+  final fontSize = ValueNotifier<double>(defaultFontSize);
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    fontSize.value = p.getDouble('fontSize') ?? 16;
+    fontSize.value = p.getDouble('fontSize') ?? defaultFontSize;
   }
 
-  Future<void> changeFontSize(double delta) async {
-    fontSize.value = (fontSize.value + delta).clamp(12, 28);
+  Future<void> changeFontSize(double delta) => setFontSize(fontSize.value + delta);
+
+  /// 글자 크기를 바꾸고 저장한다 (12~28)
+  Future<void> setFontSize(double size) async {
+    fontSize.value = size.clamp(12, 28).toDouble();
     final p = await SharedPreferences.getInstance();
     await p.setDouble('fontSize', fontSize.value);
   }
+
+  Future<void> resetFontSize() => setFontSize(defaultFontSize);
 }
 
 String formatDate(String yyyymmdd) {

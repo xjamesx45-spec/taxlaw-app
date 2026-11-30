@@ -47,7 +47,7 @@ class KindScreen extends StatelessWidget {
               enabled: d.file.isNotEmpty,
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => ArticleListScreen(meta: d))),
+                  .push(articleListRoute(d)),
             ),
         ],
       ),

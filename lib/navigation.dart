@@ -49,7 +49,10 @@ Future<void> openTarget(BuildContext context, LinkTarget target) async {
     return;
   }
   if (reader != null) {
-    reader.open(doc, index, highlight: target);
+    // 오른쪽 본문 속 인용이면 왼쪽 목록도 따라가고, 왼쪽 AI 답변 속 인용이면 검색 화면을 그대로 둔다
+    final inBody = context.mounted && InReaderPane.of(context);
+    reader.open(doc, index,
+        highlight: target, source: inBody ? ReaderSource.link : ReaderSource.search);
     return;
   }
   navigator.push(MaterialPageRoute(

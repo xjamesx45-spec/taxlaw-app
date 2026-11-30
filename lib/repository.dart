@@ -44,6 +44,9 @@ class LawRepository {
     catalog = value;
   }
 
+  /// 위젯 테스트용: 검색 색인을 다음에 다시 만들게 한다.
+  void resetSearchIndexForTest() => _index = null;
+
   File _cacheFile(String name) => File('${_dir.path}/$name');
 
   Future<Catalog> _loadLocalCatalog() async {

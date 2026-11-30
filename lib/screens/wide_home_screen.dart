@@ -1,4 +1,5 @@
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../reader.dart';
@@ -7,6 +8,7 @@ import '../settings.dart';
 import 'article_list_screen.dart';
 import 'article_screen.dart';
 import 'home_screen.dart';
+import 'search_screen.dart';
 
 /// 첫 화면 선택: 넓은 PC 창·펼친 폴드면 두 칸 화면, 아니면 기존 폰 화면
 class AppShell extends StatefulWidget {
@@ -61,6 +63,114 @@ class WideHomeScreen extends StatefulWidget {
 
 class _WideHomeScreenState extends State<WideHomeScreen> {
   final _listNav = GlobalKey<NavigatorState>();
+  final _top = TopRouteObserver();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.reader.addListener(_followInList);
+    if (isDesktop) HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    widget.reader.removeListener(_followInList);
+    if (isDesktop) HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  String? get _topName => _top.top?.settings.name;
+
+  /// 오른쪽 칸이 다른 법령으로 넘어가면 왼쪽도 그 법령의 조문 목록을 보여 준다.
+  /// (같은 법령이면 목록이 알아서 해당 조문까지 스크롤한다)
+  void _followInList() {
+    final reader = widget.reader;
+    final entry = reader.current;
+    final nav = _listNav.currentState;
+    if (entry == null || nav == null) return;
+    final source = reader.lastSource;
+    if (source == ReaderSource.list) return;
+    final name = _topName;
+    if (name == listRouteName && _top.top!.settings.arguments == entry.doc.id) return;
+    // 검색 화면은 본문 속 인용을 눌렀을 때만 덮는다 (뒤로 가면 검색 결과로 돌아온다)
+    if (name == searchRouteName && source != ReaderSource.link) return;
+    final meta = LawRepository.instance.catalog.docById(entry.doc.id);
+    if (meta == null) return;
+    final route = articleListRoute(meta);
+    if (name == listRouteName) {
+      nav.pushReplacement(route);
+    } else {
+      nav.push(route);
+    }
+  }
+
+  /// PC 단축키. 포커스 위치와 상관없이 받는다.
+  bool _onKey(KeyEvent e) {
+    if (e is KeyUpEvent) return false;
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false; // 대화상자 등이 위에 있음
+    final kb = HardwareKeyboard.instance;
+    final key = e.logicalKey;
+    final reader = widget.reader;
+    final settings = Settings.instance;
+    final repeat = e is KeyRepeatEvent;
+
+    if (kb.isControlPressed && !kb.isAltPressed) {
+      if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.numpadAdd ||
+          key == LogicalKeyboardKey.add) {
+        settings.changeFontSize(1);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract) {
+        settings.changeFontSize(-1);
+        return true;
+      }
+      if (repeat) return false;
+      if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
+        settings.resetFontSize();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyF) {
+        openSearch();
+        return true;
+      }
+    }
+    if (kb.isAltPressed && !kb.isControlPressed) {
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        reader.back();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.arrowRight) {
+        reader.forward();
+        return true;
+      }
+    }
+    if (key == LogicalKeyboardKey.escape && !repeat && _topName == searchRouteName) {
+      _listNav.currentState?.pop();
+      return true;
+    }
+    return false;
+  }
+
+  /// 왼쪽 칸에 검색 화면을 띄우고 검색창에 커서를 둔다. 이미 열려 있으면 그 화면으로.
+  void openSearch() {
+    final nav = _listNav.currentState;
+    if (nav == null) return;
+    if (_top.has(searchRouteName)) {
+      nav.popUntil((r) => r.settings.name == searchRouteName);
+      widget.reader.searchFocus.requestFocus();
+    } else {
+      nav.push(searchRoute());
+    }
+  }
+
+  /// 마우스 휠 + Ctrl: 글자 크기 (스크롤은 [CtrlWheelPhysics]가 막는다)
+  void _onPointerSignal(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent || !HardwareKeyboard.instance.isControlPressed) return;
+    GestureBinding.instance.pointerSignalResolver.register(e, (event) {
+      final dy = (event as PointerScrollEvent).scrollDelta.dy;
+      if (dy != 0) Settings.instance.changeFontSize(dy < 0 ? 1 : -1);
+    });
+  }
 
   /// 안드로이드 뒤로 버튼: 오른쪽 칸 기록 → 왼쪽 목록 순서로 되돌리고, 더 없으면 앱을 닫는다.
   void _onBack() {
@@ -77,7 +187,7 @@ class _WideHomeScreenState extends State<WideHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, c) {
-      return PopScope(
+      Widget body = PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) _onBack();
@@ -93,18 +203,32 @@ class _WideHomeScreenState extends State<WideHomeScreen> {
                   child: ClipRect(
                     child: Navigator(
                       key: _listNav,
+                      observers: [_top],
                       onGenerateRoute: (_) =>
                           MaterialPageRoute(builder: (_) => const HomeScreen()),
                     ),
                   ),
                 ),
                 const VerticalDivider(width: 1),
-                const Expanded(child: ReaderPane()),
+                const Expanded(child: InReaderPane(child: ReaderPane())),
               ],
             ),
           ),
         ),
       );
+      if (isDesktop) {
+        // Ctrl+휠은 스크롤 대신 글자 크기
+        body = Listener(
+          onPointerSignal: _onPointerSignal,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+                physics: CtrlWheelPhysics(
+                    parent: ScrollConfiguration.of(context).getScrollPhysics(context))),
+            child: body,
+          ),
+        );
+      }
+      return body;
     });
   }
 }

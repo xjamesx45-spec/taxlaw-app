@@ -7,9 +7,16 @@ import '../linker.dart';
 import '../repository.dart';
 import '../search.dart';
 import '../widgets/law_text.dart';
+import '../reader.dart';
 import 'article_screen.dart';
 
 enum SearchMode { normal, ai }
+
+/// 검색 화면 (두 칸 화면에서는 왼쪽 칸에 뜨고, 이름으로 알아본다)
+Route<void> searchRoute() => MaterialPageRoute(
+      settings: const RouteSettings(name: searchRouteName),
+      builder: (_) => const SearchScreen(),
+    );
 
 /// 검색 화면: 일반 검색(폰 안, 무료) / AI 검색(Gemini가 검색어를 만들어 줌)
 class SearchScreen extends StatefulWidget {
@@ -152,14 +159,17 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _open(SearchHit h) {
+    final highlight = h.para != null || h.item != null
+        ? LinkTarget(h.doc.id, h.article.key, para: h.para, item: h.item)
+        : null;
+    // 두 칸 화면: 검색 결과는 왼쪽에 두고 조문은 오른쪽 칸에 연다
+    final reader = ReaderScope.maybeOf(context);
+    if (reader != null) {
+      reader.open(h.doc, h.articleIndex, highlight: highlight, source: ReaderSource.search);
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ArticleScreen(
-        doc: h.doc,
-        initialIndex: h.articleIndex,
-        highlight: h.para != null || h.item != null
-            ? LinkTarget(h.doc.id, h.article.key, para: h.para, item: h.item)
-            : null,
-      ),
+      builder: (_) => ArticleScreen(doc: h.doc, initialIndex: h.articleIndex, highlight: highlight),
     ));
   }
 
@@ -172,6 +182,7 @@ class _SearchScreenState extends State<SearchScreen> {
         titleSpacing: 0,
         title: TextField(
           controller: _controller,
+          focusNode: ReaderScope.maybeOf(context)?.searchFocus, // PC: Ctrl+F로 다시 커서
           autofocus: true,
           textInputAction: TextInputAction.search,
           onChanged: _onChanged,

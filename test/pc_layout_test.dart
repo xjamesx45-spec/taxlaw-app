@@ -11,7 +11,10 @@ import 'package:taxlaw_app/main.dart';
 import 'package:taxlaw_app/models.dart';
 import 'package:taxlaw_app/reader.dart';
 import 'package:taxlaw_app/repository.dart';
+import 'package:flutter/gestures.dart';
+import 'package:taxlaw_app/screens/article_list_screen.dart';
 import 'package:taxlaw_app/screens/article_screen.dart';
+import 'package:taxlaw_app/screens/search_screen.dart';
 import 'package:taxlaw_app/screens/wide_home_screen.dart';
 import 'package:taxlaw_app/settings.dart';
 
@@ -88,6 +91,8 @@ void main() {
     }
     await _loadFonts();
   });
+  // 검색 색인 Future는 만든 테스트의 가짜 시간에 묶이므로 테스트마다 새로 만든다
+  setUp(() => LawRepository.instance.resetSearchIndexForTest());
 
   testWidgets('넓은 PC 창: 목록과 본문을 두 칸으로, 인용은 오른쪽 칸에서 연다', (tester) async {
     await _pumpApp(tester, const Size(1400, 900));
@@ -204,4 +209,120 @@ void main() {
     expect(find.byType(ArticleScreen), findsOneWidget);
     expect(find.text('제20조'), findsWidgets);
   });
+
+  Future<void> search(WidgetTester tester, String q) async {
+    await tester.enterText(find.byType(TextField), q);
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('펼친 폴드: 검색 결과는 왼쪽, 조문은 오른쪽. 다른 법령 인용을 누르면 왼쪽 목록도 따라간다',
+      (tester) async {
+    await _pumpApp(tester, const Size(716, 833));
+    await tester.tap(find.text('조문 검색 · AI 검색'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+    expect(find.byType(WideHomeScreen), findsOneWidget); // 전체 화면이 아니라 왼쪽 칸
+
+    await search(tester, '대손충당금');
+    final hit = find.textContaining('법인세법 시행령 제61조');
+    await tester.scrollUntilVisible(hit, 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(hit.first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsNothing);
+    expect(find.byType(SearchScreen), findsOneWidget); // 검색 결과는 그대로
+    final reader = ReaderScope.maybeOf(tester.element(find.byType(ReaderPane)))!;
+    expect(reader.current!.doc.name, '법인세법 시행령');
+    expect(reader.current!.article.label, '제61조');
+    await _shot(tester, 'fold_3_search');
+
+    // 오른쪽 본문의 "법 제34조제1항" → 법인세법 제34조. 왼쪽은 법인세법 조문 목록으로 바뀌고 제34조가 보인다
+    final link = find.textRange.ofSubstring('법 제34조제1항');
+    await tester.ensureVisible(find.descendant(
+        of: find.byType(ReaderPane), matching: find.textContaining('법 제34조제1항')).first);
+    await tester.pumpAndSettle();
+    await tester.tapOnText(link.first);
+    await tester.pumpAndSettle();
+    expect(reader.current!.doc.name, '법인세법');
+    expect(reader.current!.article.label, '제34조');
+    expect(find.byType(SearchScreen), findsNothing);
+    expect(find.byType(ArticleListScreen), findsOneWidget);
+    final selected = find.byWidgetPredicate((w) => w is ListTile && w.selected);
+    expect(selected, findsOneWidget);
+    expect(selected.hitTestable(), findsOneWidget); // 목록에서 화면 안에 보인다
+    await _shot(tester, 'fold_4_follow');
+
+    // 뒤로 → 오른쪽은 시행령 제61조, 왼쪽 목록도 시행령으로
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제61조');
+    expect(find.text('법인세법 시행령'), findsWidgets);
+    expect(selected.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('PC 단축키: Ctrl+F·Esc, Alt+←/→, Ctrl+= / - / 0, Ctrl+휠', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    final settings = Settings.instance;
+    await settings.resetFontSize();
+
+    // Ctrl+F: 왼쪽 칸에 검색
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+    await search(tester, '대손금');
+    await tester.tap(find.textContaining('법인세법 제19조의2').first);
+    await tester.pumpAndSettle();
+    final reader = ReaderScope.maybeOf(tester.element(find.byType(ReaderPane)))!;
+    expect(reader.current!.article.label, '제19조의2');
+    await _shot(tester, 'pc_4_search');
+
+    // 인용 → Alt+← / Alt+→
+    await tester.tapOnText(find.textRange.ofSubstring('제28조제1항제4호나목'));
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제28조');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제19조의2');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(reader.current!.article.label, '제28조');
+
+    // Ctrl+F를 다시 누르면 쌓인 목록을 걷고 검색 화면으로, Esc로 닫기
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+    expect(find.byType(ArticleListScreen), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsNothing);
+
+    // 글자 크기
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    expect(settings.fontSize.value, 18);
+    await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+    expect(settings.fontSize.value, 17);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
+    expect(settings.fontSize.value, Settings.defaultFontSize);
+
+    // Ctrl+휠 위로 → 글자 크게, 본문은 스크롤되지 않는다
+    final body = find.descendant(of: find.byType(ReaderPane), matching: find.byType(Scrollable));
+    final before = tester.state<ScrollableState>(body).position.pixels;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    final at = tester.getCenter(find.byType(ReaderPane));
+    await tester.sendEventToBinding(mouse.hover(at));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, -100)));
+    await tester.pumpAndSettle();
+    expect(settings.fontSize.value, Settings.defaultFontSize + 1);
+    expect(tester.state<ScrollableState>(body).position.pixels, before);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settings.resetFontSize();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }
