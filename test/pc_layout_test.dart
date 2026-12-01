@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taxlaw_app/link_context.dart';
+import 'package:taxlaw_app/linker.dart';
 import 'package:taxlaw_app/main.dart';
 import 'package:taxlaw_app/models.dart';
 import 'package:taxlaw_app/reader.dart';
@@ -566,6 +568,53 @@ void main() {
         scrollable: find.descendant(of: find.byType(ExportScreen), matching: find.byType(Scrollable)).first);
     expect(btn, findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('AI 답변: 근거 줄은 본문 아래 작게, 눌러서 이동', (tester) async {
+    tester.view.physicalSize = const Size(400, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const answer = '부가가치세법에서 재화는 재산 가치가 있는 물건과 권리를 말합니다.\n'
+        '「부가가치세법」 제2조제1호\n\n'
+        '- 물건은 상품, 제품, 원료, 기계, 건물 등 모든 유체물과 전기, 가스 등 관리할 수 있는 자연력을 말합니다.\n'
+        '  「부가가치세법 시행령」 제2조제1항\n\n'
+        '- 권리는 광업권, 특허권, 저작권 등 물건 외에 재산적 가치가 있는 모든 것을 말합니다.\n'
+        '  「부가가치세법 시행령」 제2조제2항';
+    final catalog = LawRepository.instance.catalog;
+    await tester.pumpWidget(RepaintBoundary(
+      key: _rootKey,
+      child: MaterialApp(
+        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2B4C7E))),
+        home: Scaffold(
+          body: Builder(builder: (context) {
+            final scheme = Theme.of(context).colorScheme;
+            return ListView(children: [
+              Card(
+                margin: const EdgeInsets.all(12),
+                color: scheme.surface,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12), side: BorderSide(color: scheme.outlineVariant)),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: answerLines(
+                        answer, catalogLinkContext(catalog, docId: answerDocId, kind: ''), scheme),
+                  ),
+                ),
+              ),
+            ]);
+          }),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(isCitationLine('  「부가가치세법 시행령」 제2조제1항'), isTrue);
+    expect(isCitationLine('「부가가치세법」 제2조에 따라 과세합니다.'), isFalse);
+    expect(isCitationLine('K-IFRS 제1116호 문단 23'), isTrue);
+    expect(find.textContaining('제2조제1호', findRichText: true), findsOneWidget);
+    await _shot(tester, 'ai_answer_lines');
+  });
 
   testWidgets('폰에는 내보내기 버튼이 없다', (tester) async {
     await _pumpApp(tester, const Size(400, 850));

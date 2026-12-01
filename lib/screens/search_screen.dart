@@ -415,7 +415,13 @@ class _SearchScreenState extends State<SearchScreen> {
     );
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      color: scheme.secondaryContainer.withValues(alpha: 0.5),
+      // 흰 바탕 + 얇은 테두리 (색 바탕은 글자 대비가 떨어진다)
+      color: scheme.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: SelectionArea(
@@ -428,9 +434,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 Text('AI 답변', style: TextStyle(fontWeight: FontWeight.bold, color: scheme.primary)),
               ]),
               const SizedBox(height: 10),
-              LawText(answer,
-                  linkContext: ctx,
-                  style: TextStyle(fontSize: 15.5, height: 1.65, color: scheme.onSurface)),
+              ...answerLines(answer, ctx, scheme),
               const SizedBox(height: 10),
               if (_ai != null && (_ai!.retries > 0 || !_ai!.sufficient))
                 Padding(
@@ -451,6 +455,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
     );
   }
+
 
   Widget _sectionHeader(String text, ColorScheme scheme) => Container(
         color: scheme.surfaceContainerHighest,
@@ -616,4 +621,37 @@ class _ScopeChipBarState extends State<ScopeChipBar> {
               )
             : null,
       );
+}
+
+/// AI 답변에서 근거만 적힌 줄인지 ("「부가가치세법」 제2조제1호", "K-IFRS 제1116호 문단 23", "감사기준서 701 문단 9")
+bool isCitationLine(String line) {
+  final t = line.trim().replaceFirst(RegExp(r'^근거\s*:\s*'), '');
+  if (t.endsWith('다.') || t.endsWith('요.') || t.length > 160) return false;
+  return RegExp(r'^(「[^」]+」\s*제\s*\d|K-IFRS|기업회계기준(해석)?서|일반기업회계기준|감사기준서\s*\d|재무보고를\s*위한\s*개념체계|재무회계개념체계)')
+      .hasMatch(t);
+}
+/// AI 답변을 줄 단위로 그린다. 본문 줄은 크게, 바로 아래 근거 줄(「법령」 제○조, K-IFRS … 문단 …)은 작게 들여서.
+List<Widget> answerLines(String answer, LinkContext ctx, ColorScheme scheme) {
+  final body = TextStyle(fontSize: 15.5, height: 1.6, color: scheme.onSurface);
+  final cite = TextStyle(fontSize: 13.5, height: 1.5, color: scheme.onSurfaceVariant);
+  final out = <Widget>[];
+  for (final raw in answer.split('\n')) {
+    final line = raw.trimRight();
+    if (line.trim().isEmpty) {
+      if (out.isNotEmpty && out.last is! SizedBox) out.add(const SizedBox(height: 10));
+      continue;
+    }
+    if (isCitationLine(line)) {
+      out.add(Padding(
+        padding: const EdgeInsets.only(left: 14, top: 2),
+        child: LawText(line.trim().replaceFirst(RegExp(r'^근거\s*:\s*'), ''), linkContext: ctx, style: cite),
+      ));
+    } else {
+      out.add(LawText(line, linkContext: ctx, style: body));
+    }
+  }
+  while (out.isNotEmpty && out.last is SizedBox) {
+    out.removeLast();
+  }
+  return out;
 }
