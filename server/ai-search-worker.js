@@ -17,7 +17,7 @@
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
-const SCOPE = '법인세법, 소득세법, 부가가치세법, 상속세 및 증여세법과 각 시행령·시행규칙';
+const SCOPE = '국세기본법, 법인세법, 소득세법, 부가가치세법, 상속세 및 증여세법과 각 시행령·시행규칙';
 
 const PLAN_INSTRUCTION = `너는 한국 세법 조문 검색 전문가다. 대상 법령: ${SCOPE}.
 사용자 질문에 답하는 데 필요한 조문을 앱 안의 단어 검색으로 찾을 수 있도록 검색어를 만든다.

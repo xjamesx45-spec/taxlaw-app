@@ -5,6 +5,27 @@
       "name": "세법",
       "laws": [
         {
+          "id": "basic",
+          "name": "국세기본법",
+          "docs": [
+            {
+              "id": "basic_act",
+              "kind": "법",
+              "name": "국세기본법"
+            },
+            {
+              "id": "basic_decree",
+              "kind": "시행령",
+              "name": "국세기본법 시행령"
+            },
+            {
+              "id": "basic_rule",
+              "kind": "시행규칙",
+              "name": "국세기본법 시행규칙"
+            }
+          ]
+        },
+        {
           "id": "corp",
           "name": "법인세법",
           "docs": [
