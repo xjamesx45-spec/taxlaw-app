@@ -143,16 +143,14 @@ Future<void> downloadAndInstall(AppRelease r, void Function(double) onProgress) 
       throw UpdateException('앱 폴더($dest)에 파일을 쓸 수 없어 자동 업데이트를 할 수 없습니다.\n'
           'GitHub 릴리스에서 zip을 받아 직접 풀어 주세요.');
     }
-    // PowerShell 스크립트는 회사 PC의 실행 정책(그룹 정책)에 막힐 수 있어 배치 파일(cmd)을 쓴다.
-    // 한글 경로는 배치 파일 안에 쓰지 않고 환경변수로 넘긴다 (cmd가 배치 파일을 코드 페이지 949로 읽기 때문)
-    final script = File('${tmp.path}\\update.cmd');
-    script.writeAsStringSync(windowsUpdateScript(pid).replaceAll('\n', '\r\n'));
+    // 받은 새 앱을 "설치 모드"로 띄운다. 새 앱은 화면 없이 이 앱이 닫히길 기다렸다가 자기 파일을 앱 폴더로
+    // 옮기고 새 버전을 실행한다. (PowerShell은 회사 PC 정책에 막히고, 배치 파일은 명령마다 콘솔 창이 떠서 쓰지 않는다)
     final log = windowsUpdateLog(tmp.path);
     if (log.existsSync()) log.deleteSync();
     await Process.start(
-      'cmd.exe',
-      ['/d', '/c', script.path],
-      environment: {'TL_SRC': appDir.path, 'TL_DST': dest, 'TL_LOG': log.path},
+      '${appDir.path}\\taxlaw_app.exe',
+      [installArg, dest, logArg, log.path],
+      workingDirectory: appDir.path,
       mode: ProcessStartMode.detached,
     );
     exit(0);
@@ -192,29 +190,64 @@ Future<String?> lastUpdateFailure() async {
   try {
     final log = windowsUpdateLog('${(await getTemporaryDirectory()).path}\\updates');
     if (!log.existsSync()) return null;
-    final text = utf8.decode(log.readAsBytesSync(), allowMalformed: true); // robocopy 출력은 코드 페이지 949
+    final text = utf8.decode(log.readAsBytesSync(), allowMalformed: true);
     return text.contains('copy ok') ? null : log.path;
   } catch (_) {
     return null;
   }
 }
 
-/// Windows: 앱이 닫히길 기다렸다가 새 파일로 바꾸고 다시 실행하는 배치 파일.
-/// 경로는 환경변수 TL_SRC(새 파일), TL_DST(앱 폴더), TL_LOG(기록)로 받는다. 내용은 ASCII만 쓴다.
-String windowsUpdateScript(int appPid) => '''
-@echo off
-echo update start> "%TL_LOG%"
-set /a n=0
-:wait
-tasklist /FI "PID eq $appPid" /NH 2>nul | find " $appPid " >nul
-if errorlevel 1 goto copy
-set /a n+=1
-if %n% geq 60 goto copy
-ping -n 2 127.0.0.1 >nul
-goto wait
-:copy
-ping -n 2 127.0.0.1 >nul
-robocopy "%TL_SRC%" "%TL_DST%" /E /IS /IT /R:10 /W:1 /NP /NFL /NDL /NJH >> "%TL_LOG%"
-if errorlevel 8 (echo copy failed>> "%TL_LOG%") else (echo copy ok>> "%TL_LOG%")
-start "" "%TL_DST%\\taxlaw_app.exe"
-''';
+/// 설치 모드 인자: taxlaw_app.exe --install-to <앱 폴더> --log <기록 파일>
+const installArg = '--install-to';
+const logArg = '--log';
+
+/// Windows 설치 모드 (main에서 화면을 띄우기 전에 부른다). 설치 모드가 아니면 false.
+/// 받은 새 앱이 이 모드로 실행되면, 옛 앱이 닫혀 파일이 풀릴 때까지 기다리며 자기 폴더의 파일을
+/// 앱 폴더로 복사하고 새 버전을 실행한 뒤 끝난다. 화면이 없고 콘솔 창도 생기지 않는다.
+Future<bool> runWindowsInstallerIfRequested(List<String> args) async {
+  final i = args.indexOf(installArg);
+  if (!Platform.isWindows || i < 0 || i + 1 >= args.length) return false;
+  final dest = args[i + 1];
+  final l = args.indexOf(logArg);
+  final log = l >= 0 && l + 1 < args.length ? File(args[l + 1]) : null;
+  final src = File(Platform.resolvedExecutable).parent.path;
+  final ok = await installAppFiles(src, dest, log: log);
+  if (ok) {
+    await Process.start('$dest\\taxlaw_app.exe', const [], workingDirectory: dest, mode: ProcessStartMode.detached);
+  }
+  exit(ok ? 0 : 1);
+}
+
+/// [src] 폴더의 파일을 [dest]로 모두 복사한다. 옛 앱이 아직 파일을 쥐고 있으면 잠시 기다렸다 다시 (최대 약 1분).
+Future<bool> installAppFiles(String src, String dest, {File? log, Duration wait = const Duration(seconds: 1)}) async {
+  void note(String s) {
+    try {
+      log?.writeAsStringSync('$s\n', mode: FileMode.append);
+    } catch (_) {}
+  }
+
+  note('update start: $src -> $dest');
+  final files = Directory(src).listSync(recursive: true).whereType<File>().toList();
+  for (var attempt = 1; attempt <= 60; attempt++) {
+    String? failed;
+    for (final f in files) {
+      final rel = f.path.substring(src.length);
+      final to = File('$dest$rel');
+      try {
+        to.parent.createSync(recursive: true);
+        f.copySync(to.path);
+      } catch (e) {
+        failed = '$rel: $e';
+        break;
+      }
+    }
+    if (failed == null) {
+      note('copy ok (${files.length} files, try $attempt)');
+      return true;
+    }
+    if (attempt == 1 || attempt % 10 == 0) note('try $attempt: $failed');
+    await Future<void>.delayed(wait);
+  }
+  note('copy failed');
+  return false;
+}

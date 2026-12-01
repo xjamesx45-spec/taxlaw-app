@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'repository.dart';
 import 'screens/wide_home_screen.dart';
 import 'settings.dart';
+import 'updater.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  // Windows 앱 안 업데이트: 새 버전이 "설치 모드"로 실행된 경우 화면 없이 파일만 옮기고 끝난다
+  if (await runWindowsInstallerIfRequested(args)) return;
   WidgetsFlutterBinding.ensureInitialized();
   await Settings.instance.load();
   await LawRepository.instance.init();
