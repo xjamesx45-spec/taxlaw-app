@@ -52,7 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final catalog = repo.catalog;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('법령 열람'),
+        title: const Text('실무 법규집'),
         actions: [
           IconButton(
             tooltip: '업데이트 확인',

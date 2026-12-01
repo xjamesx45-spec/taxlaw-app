@@ -28,7 +28,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   // App name (Korean), escaped so the source encoding doesn't matter
-  if (!window.Create(L"\uC138\uBC95 \uC870\uBB38", origin, size)) {
+  if (!window.Create(L"\uC2E4\uBB34 \uBC95\uADDC\uC9D1", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

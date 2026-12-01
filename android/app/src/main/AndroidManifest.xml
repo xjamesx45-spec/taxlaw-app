@@ -2,7 +2,7 @@
     <!-- 법령 업데이트와 수식 그림을 받기 위해 필요 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="세법 조문"
+        android:label="실무 법규집"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

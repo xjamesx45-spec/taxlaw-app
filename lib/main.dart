@@ -18,7 +18,7 @@ class TaxLawApp extends StatelessWidget {
   Widget build(BuildContext context) {
     const seed = Color(0xFF2B4C7E);
     return MaterialApp(
-      title: '세법 조문',
+      title: '실무 법규집',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: seed)),
       darkTheme: ThemeData(
