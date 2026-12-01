@@ -303,16 +303,27 @@ export default {
       call = { model: planModel, instruction: LEGACY_INSTRUCTION, userText: question, maxTokens: 600, thinking: 'MINIMAL' };
     }
 
-    const res = await callGemini(env, call);
-    if (res.status === 429) return json({ error: 'quota' }, 429); // 무료 한도 초과
-    if (!res.ok) return json({ error: 'upstream', status: res.status, detail: (await res.text()).slice(0, 300) }, 502);
-
+    // Gemini가 잠시 과부하(500·503 등)이거나 답이 잘려 JSON을 못 읽으면 잠깐 쉬고 다시 묻는다 (최대 3번)
     let out;
-    try {
-      out = await readJson(res);
-    } catch {
-      return json({ error: 'parse' }, 502);
+    let fail;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) await new Promise((r) => setTimeout(r, 1000 * (attempt - 1)));
+      const res = await callGemini(env, call);
+      if (res.status === 429) return json({ error: 'quota' }, 429); // 무료 한도 초과
+      if (!res.ok) {
+        fail = { error: 'upstream', status: res.status, detail: (await res.text()).slice(0, 300) };
+        if (res.status >= 500) continue;
+        break;
+      }
+      try {
+        out = await readJson(res);
+        fail = undefined;
+        break;
+      } catch {
+        fail = { error: 'parse' };
+      }
     }
+    if (fail) return json(fail, 502);
     if (body.mode === 'plan') {
       const planned = domain === 'auto'
         ? (['audit', 'accounting', 'listing'].includes(out.domain) ? out.domain : 'tax')

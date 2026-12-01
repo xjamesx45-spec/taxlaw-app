@@ -84,7 +84,7 @@ const maxAiRetries = 2; // 추가 검색 최대 횟수
 const _maxCharsPerArticle = 5000;
 const _maxTotalChars = 90000;
 
-Future<Map<String, dynamic>> _post(Map<String, dynamic> body, Duration timeout) async {
+Future<Map<String, dynamic>> _post(Map<String, dynamic> body, Duration timeout, {bool retried = false}) async {
   if (aiSearchUrl.isEmpty) {
     throw AiSearchException('AI 검색이 아직 설정되지 않았습니다.\n일반 검색을 이용해 주세요.');
   }
@@ -107,6 +107,14 @@ Future<Map<String, dynamic>> _post(Map<String, dynamic> body, Duration timeout) 
   }
   if (res.statusCode == 401) {
     throw AiSearchException('AI 서버가 이 앱의 요청을 거절했습니다. (확인값 불일치)');
+  }
+  if (res.statusCode >= 500 && !retried) {
+    // AI(Gemini)가 잠시 과부하일 때가 있다. 잠깐 쉬고 한 번 더
+    await Future<void>.delayed(const Duration(seconds: 2));
+    return _post(body, timeout, retried: true);
+  }
+  if (res.statusCode >= 500) {
+    throw AiSearchException('AI 서버가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요. (오류 ${res.statusCode})');
   }
   if (res.statusCode != 200) {
     throw AiSearchException('AI 검색을 사용할 수 없습니다. (오류 ${res.statusCode})');
