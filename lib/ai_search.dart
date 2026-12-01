@@ -122,7 +122,13 @@ Future<Map<String, dynamic>> _post(Map<String, dynamic> body, Duration timeout, 
       // Gemini가 준 오류 문구 (예: "User location is not supported")
       final m = RegExp(r'"message":\s*"([^"]{1,120})').firstMatch('${j['detail'] ?? ''}');
       if (m != null) why = '$why: ${m[1]}';
+      if (j['colo'] != null) why = '$why [${j['colo']}]';
     } catch (_) {}
+    if (why.contains('location is not supported')) {
+      // 중계 서버가 Gemini를 쓸 수 없는 지역의 데이터센터에서 실행됨 (질문 내용과는 상관없음)
+      throw AiSearchException('AI 중계 서버가 이번에는 AI를 쓸 수 없는 지역에서 처리되었습니다. '
+          '다시 시도하면 될 때도 있습니다.\n(오류 ${res.statusCode} $why)');
+    }
     throw AiSearchException('AI 서버가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요.\n'
         '(오류 ${res.statusCode}${why.isEmpty ? '' : ' $why'})');
   }

@@ -30,7 +30,7 @@
 - 앱 안 업데이트 (`updater.dart`, `screens/update_dialog.dart`): 앱을 켤 때·새로고침 때 GitHub 릴리스 `releases/latest`의 태그(`v1.1.0+2`)를 보고 빌드 번호가 크면 첫 화면에 "새 버전" 카드. 안드로이드는 APK를 받아 설치 화면(MethodChannel `taxlaw/update`, FileProvider `${applicationId}.updates`, 처음 한 번 "이 출처 허용"), Windows는 zip을 풀고 새 taxlaw_app.exe를 설치 모드(`--install-to <앱 폴더> --log <파일>`, `main`에서 `runWindowsInstallerIfRequested`, 화면 없음)로 띄운 뒤 앱이 끝난다. 새 앱이 파일이 풀릴 때까지 다시 시도하며 복사하고 새 버전을 실행. PowerShell(회사 PC 정책에 막힘)·배치 파일(명령마다 콘솔 창이 뜸)은 쓰지 않는다(1.2.3부터). 기록은 %TEMP%PdatesPdate.log
   - 새 버전 내기: `pubspec.yaml` version과 `lib/version.dart`를 함께 올리고 커밋·push → `powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Notes "바뀐 점"` (APK arm64 + Windows zip을 릴리스에 올림, git에 저장된 GitHub 로그인 사용)
   - 안드로이드 릴리스는 arm64 전용 APK만 올린다 (versionCode = 2000 + 빌드 번호. 전체 APK는 versionCode가 작아 덮어 설치 불가)
-- `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다. 고치면 Cloudflare 대시보드에 코드를 붙여 넣어 배포해야 한다 (깃 push만으로는 반영 안 됨)
+- `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다. 고치면 Cloudflare 대시보드에 코드를 붙여 넣어 배포해야 한다 (깃 push만으로는 반영 안 됨). Gemini는 일부 지역(홍콩 등)에서 "User location is not supported"로 거절하므로 Worker의 Settings → General → Placement를 Smart로 둔다. 그래도 나면 wrangler 배포 + `placement.region`(예: "gcp:us-east4") 지정 필요(대시보드에는 없음)
 
 ## 깃에 없는 파일 (PC마다 직접 복사)
 - `tool/.law_oc` 법제처 API 인증키(OC)

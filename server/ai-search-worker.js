@@ -324,6 +324,9 @@ export default {
       }
     }
     if (fail) {
+      // 이 요청을 처리한 Cloudflare 데이터센터. "User location is not supported"면 Gemini를 쓸 수 없는 지역에서 실행된 것
+      // → 대시보드 Settings → General → Placement를 Smart로
+      fail.colo = request.cf?.colo;
       console.log("ai fail", body.mode, domain, JSON.stringify(fail)); // Cloudflare 대시보드 → Logs에서 원인 확인
       return json(fail, 502);
     }
