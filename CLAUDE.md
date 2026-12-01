@@ -6,7 +6,7 @@
 - `lib/` 앱
   - `models.dart` 데이터 구조, `repository.dart` 데이터 읽기·업데이트(앱 실행 시 GitHub의 catalog.json 확인 → 개정분만 내려받기)
   - `linker.dart` 인용 분석 (같은 조, 나열 이어받기, 법/영/규칙 약칭, 「법령명」, 동법). 테스트: `test/linker_test.dart`
-  - `search.dart` 폰 안 검색 (띄어쓰기 무시, 조사 제거, 동의어, 조문 번호), `ai_search.dart` AI 질문 (영역 판단 tax/audit/accounting → 검색어 → 앱 검색 → 원문으로 답변·충분한지 판정 → 부족하거나 근거가 원문에 없으면 최대 2번 더 찾기). 테스트: `test/ai_search_test.dart`(가짜 서버)
+  - `search.dart` 폰 안 검색 (띄어쓰기 무시, 조사 제거, 동의어, 조문 번호), `ai_search.dart` AI 질문 (영역 판단 tax/audit/accounting → 검색어 → 앱 검색 → 원문으로 답변·충분한지 판정 → 부족하거나 근거가 원문에 없으면 최대 2번 더 찾기. 이어서 묻기: 최근 3개 대화(history)를 보내고 앞 답변의 근거 조문을 다시 읽힘. 화면은 대화형, 아래 질문 칸(Enter 보내기, Shift+Enter 줄바꿈). 화면 테스트는 `aiPostOverride`). 테스트: `test/ai_search_test.dart`(가짜 서버)
   - `screens/` 화면, `widgets/law_text.dart` 링크 표시, `widgets/law_image.dart` 수식 그림
 - `tool/collect.dart` 법제처 Open API 수집기 → `assets/data/*.json`, `assets/data/img/*.img`
 - `tool/check.dart` 받은 데이터의 조문 구조·인용 링크 점검 (현재 인용 약 1.6만 개 중 99.8% 대상 존재)

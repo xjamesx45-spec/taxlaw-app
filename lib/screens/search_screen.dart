@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../ai_search.dart';
@@ -41,20 +42,33 @@ class _SearchScreenState extends State<SearchScreen> {
 
   // 결과
   List<SearchHit> _hits = [];
-  List<SearchHit> _aiPicks = [];
-  List<String> _aiKeywords = [];
   List<TermGroup> _groups = [];
   bool _partial = false; // 모든 단어가 들어간 조문이 없어 일부만 일치하는 결과
   String? _searched;
-  String? _answer; // AI 답변
-  AiAnswer? _ai; // AI 답변 전체 (영역, 추가 검색 횟수 등)
   String? _step; // AI 진행 상황
+
+  // AI 질문: 대화처럼 이어서 묻는다
+  final _turns = <AiTurn>[];
+  String? _pendingQ; // 답을 기다리는 질문
+  final _aiInput = TextEditingController();
+  final _chatScroll = ScrollController();
 
   @override
   void dispose() {
     _debounce?.cancel();
     _controller.dispose();
+    _aiInput.dispose();
+    _chatScroll.dispose();
     super.dispose();
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_chatScroll.hasClients) {
+        _chatScroll.animateTo(_chatScroll.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+    });
   }
 
   /// 검색 범위 칩: 법령군 하나, 또는 여러 법령군 묶음 전체("유가증권시장" = 상장·공시규정 + 자본시장법)
@@ -90,13 +104,11 @@ class _SearchScreenState extends State<SearchScreen> {
     if (q.isEmpty) {
       setState(() {
         _hits = [];
-        _aiPicks = [];
-        _aiKeywords = [];
         _searched = null;
       });
       return;
     }
-    if (_mode == SearchMode.ai) return _runAi(q);
+    if (_mode == SearchMode.ai) return;
     final index = await _index;
     final groups = parseQuery(q);
     final numberHits = index.articleNumberHits(q, docIds: _docIds);
@@ -111,20 +123,21 @@ class _SearchScreenState extends State<SearchScreen> {
       _groups = groups;
       _hits = [...numberHits, ...hits];
       _partial = partial;
-      _aiPicks = [];
-      _aiKeywords = [];
       _searched = q;
     });
   }
 
-  Future<void> _runAi(String q) async {
-    FocusScope.of(context).unfocus();
+  /// AI에게 묻는다. 앞 대화가 있으면 이어서 묻는 질문으로 보낸다.
+  Future<void> _ask() async {
+    final q = _aiInput.text.trim();
+    if (q.isEmpty || _busy) return;
+    _aiInput.clear();
     setState(() {
       _busy = true;
       _step = '준비 중…';
-      _answer = null;
-      _searched = null;
+      _pendingQ = q;
     });
+    _scrollToEnd();
     try {
       final index = await _index;
       final scope = _scope;
@@ -136,27 +149,17 @@ class _SearchScreenState extends State<SearchScreen> {
         scopeNames: scope == null ? const [] : scope.familyNames,
         // 범위를 고르면 그 영역, "전체"면 AI가 질문을 보고 세법/회계감사기준/회계기준/상장·공시규정을 정한다
         domain: scope == null || scope.docs.isEmpty ? null : AiDomain.ofDoc(scope.docs.first),
+        history: List.of(_turns),
         onStep: (s) {
           if (mounted) setState(() => _step = s);
         },
       );
       if (!mounted) return;
-      final cited = {for (final c in r.cited) '${c.doc.id}|${c.articleIndex}'};
-      setState(() {
-        _groups = [for (final k in r.queries) ...parseQuery(k)];
-        _aiKeywords = r.queries;
-        _answer = r.answer;
-        _ai = r;
-        _aiPicks = r.cited;
-        _hits = [
-          for (final s in r.sources)
-            if (!cited.contains('${s.doc.id}|${s.articleIndex}')) s
-        ];
-        _partial = false;
-        _searched = q;
-      });
+      setState(() => _turns.add(AiTurn(q, r)));
+      _scrollToEnd();
     } on AiSearchException catch (e) {
       if (!mounted) return;
+      if (_aiInput.text.isEmpty) _aiInput.text = q; // 다시 보낼 수 있게 질문을 돌려놓는다
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -170,6 +173,7 @@ class _SearchScreenState extends State<SearchScreen> {
         setState(() {
           _busy = false;
           _step = null;
+          _pendingQ = null;
         });
       }
     }
@@ -195,7 +199,19 @@ class _SearchScreenState extends State<SearchScreen> {
     final scheme = Theme.of(context).colorScheme;
     final ai = _mode == SearchMode.ai;
     return Scaffold(
-      appBar: AppBar(
+      appBar: ai
+          ? AppBar(
+              title: const Text('AI 질문'),
+              actions: [
+                if (_turns.isNotEmpty && !_busy)
+                  IconButton(
+                    tooltip: '새 대화',
+                    icon: const Icon(Icons.add_comment_outlined),
+                    onPressed: () => setState(_turns.clear),
+                  ),
+              ],
+            )
+          : AppBar(
         titleSpacing: 0,
         title: TextField(
           controller: _controller,
@@ -235,30 +251,21 @@ class _SearchScreenState extends State<SearchScreen> {
                     value: SearchMode.ai, icon: Icon(Icons.auto_awesome), label: Text('AI 질문')),
               ],
               selected: {_mode},
-              onSelectionChanged: (s) {
-                setState(() {
-                  _mode = s.first;
-                  _hits = [];
-                  _aiPicks = [];
-                  _aiKeywords = [];
-                  _answer = null;
-                  _searched = null;
-                });
-                if (_mode == SearchMode.normal) _run();
-              },
+              // AI 대화는 일반 검색으로 갔다 와도 남아 있다 ("새 대화"로 지운다)
+              onSelectionChanged: _busy
+                  ? null
+                  : (s) {
+                      setState(() => _mode = s.first);
+                      if (_mode == SearchMode.normal) _run();
+                    },
             ),
           ),
           _familyFilter(),
           if (_busy) const LinearProgressIndicator(),
-          if (_step != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Row(children: [
-                const Icon(Icons.auto_awesome, size: 16),
-                const SizedBox(width: 8),
-                Expanded(child: Text(_step!, style: TextStyle(color: scheme.onSurfaceVariant))),
-              ]),
-            ),
+          if (ai) ...[
+            Expanded(child: _chat(scheme)),
+            _inputBar(scheme),
+          ] else
           Expanded(
             child: FutureBuilder<SearchIndex>(
               future: _index,
@@ -334,48 +341,16 @@ class _SearchScreenState extends State<SearchScreen> {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
-          _mode == SearchMode.ai
-              ? 'AI가 질문을 바탕으로 조문·기준서 문단을 찾아 읽고, 원문을 근거로 답합니다.\n\n'
-                  '예) 임원 퇴직금은 얼마까지 비용으로 인정돼?\n'
-                  '예) 리스이용자는 사용권자산을 어떻게 측정해?\n'
-                  '예) 코스닥 상장사가 감사의견 한정을 받으면 상장폐지야?\n\n'
-                  'AI 답변은 틀릴 수 있으니 근거 원문을 꼭 확인하세요.'
-              : '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
-                  '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
-                  '조문 번호로도 찾을 수 있습니다.\n'
-                  '예) 19의2, 시행령 44, 법인세법 시행규칙 10조',
+          '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
+          '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
+          '조문 번호로도 찾을 수 있습니다.\n'
+          '예) 19의2, 시행령 44, 법인세법 시행규칙 10조',
           style: TextStyle(color: scheme.onSurfaceVariant, height: 1.6),
         ),
       );
     }
     final children = <Widget>[];
-    if (_answer != null) children.add(_answerCard(_answer!, scheme));
-    if (_aiKeywords.isNotEmpty) {
-      children.add(Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text('AI 검색어', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-            for (final k in _aiKeywords)
-              Chip(label: Text(k), visualDensity: VisualDensity.compact),
-          ],
-        ),
-      ));
-    }
-    if (_answer != null) {
-      if (_aiPicks.isNotEmpty) {
-        children.add(_sectionHeader('근거 조문 ${_aiPicks.length}건', scheme));
-        children.addAll(_aiPicks.map((h) => _tile(h, scheme)));
-      }
-      if (_hits.isNotEmpty) children.add(_sectionHeader('AI가 함께 읽은 조문 ${_hits.length}건', scheme));
-    } else if (_aiPicks.isNotEmpty) {
-      children.add(_sectionHeader('AI 추천 조문', scheme));
-      children.addAll(_aiPicks.map((h) => _tile(h, scheme)));
-      children.add(_sectionHeader('검색어가 들어간 조문 ${_hits.length}건', scheme));
-    } else {
+    {
       children.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
         child: Text(
@@ -391,10 +366,159 @@ class _SearchScreenState extends State<SearchScreen> {
     return ListView(children: children);
   }
 
-  Widget _answerCard(String answer, ColorScheme scheme) {
+  /// AI 대화: 질문 → 답변 → 근거 조문이 차례로 쌓인다
+  Widget _chat(ColorScheme scheme) {
+    if (_turns.isEmpty && _pendingQ == null) {
+      return ListView(padding: const EdgeInsets.all(24), children: [
+        Text(
+          'AI가 질문을 바탕으로 조문·기준서 문단을 찾아 읽고, 원문을 근거로 답합니다.\n'
+          '답을 받은 뒤 이어서 물어볼 수 있습니다.\n\n'
+          '예) 임원 퇴직금은 얼마까지 비용으로 인정돼?\n'
+          '예) 리스이용자는 사용권자산을 어떻게 측정해?\n'
+          '예) 코스닥 상장사가 감사의견 한정을 받으면 상장폐지야?\n\n'
+          'AI 답변은 틀릴 수 있으니 근거 원문을 꼭 확인하세요.',
+          style: TextStyle(color: scheme.onSurfaceVariant, height: 1.6),
+        ),
+      ]);
+    }
+    return ListView(
+      key: const ValueKey('aiChat'),
+      controller: _chatScroll,
+      padding: const EdgeInsets.only(bottom: 12),
+      children: [
+        for (final t in _turns) ...[
+          _questionBubble(t.question, scheme),
+          _answerCard(t.answer, scheme),
+          ..._turnSources(t.answer, scheme),
+        ],
+        if (_pendingQ != null) ...[
+          _questionBubble(_pendingQ!, scheme),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(children: [
+              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+              Expanded(child: Text(_step ?? '', style: TextStyle(color: scheme.onSurfaceVariant))),
+            ]),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _questionBubble(String q, ColorScheme scheme) => Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(48, 16, 12, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: SelectableText(q, style: TextStyle(fontSize: 15, height: 1.5, color: scheme.onPrimaryContainer)),
+        ),
+      );
+
+  /// 답변 아래: 근거 조문, 그리고 접어 둔 "함께 읽은 조문"·AI 검색어
+  List<Widget> _turnSources(AiAnswer r, ColorScheme scheme) {
+    final cited = {for (final c in r.cited) '${c.doc.id}|${c.articleIndex}'};
+    final others = [
+      for (final s in r.sources)
+        if (!cited.contains('${s.doc.id}|${s.articleIndex}')) s
+    ];
+    final unit = r.domain.isStandard ? '문단' : '조문';
+    return [
+      if (r.cited.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text('근거 $unit ${r.cited.length}건',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: scheme.onSurfaceVariant)),
+        ),
+        for (final h in r.cited) _tile(h, scheme),
+      ],
+      if (others.isNotEmpty || r.queries.isNotEmpty)
+        ExpansionTile(
+          dense: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          title: Text('AI가 함께 읽은 $unit ${others.length}건',
+              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+          children: [
+            if (r.queries.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text('AI 검색어', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+                  for (final k in r.queries) Chip(label: Text(k), visualDensity: VisualDensity.compact),
+                ]),
+              ),
+            for (final h in others) _tile(h, scheme),
+          ],
+        ),
+    ];
+  }
+
+  /// 아래쪽 질문 칸: 내용에 맞춰 늘어나고(최대 6줄), Enter로 보내고 Shift+Enter로 줄을 바꾼다
+  Widget _inputBar(ColorScheme scheme) {
+    final reader = ReaderScope.maybeOf(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: Focus(
+                onKeyEvent: (node, e) {
+                  final enter = e.logicalKey == LogicalKeyboardKey.enter ||
+                      e.logicalKey == LogicalKeyboardKey.numpadEnter;
+                  if (e is KeyDownEvent && enter && !HardwareKeyboard.instance.isShiftPressed) {
+                    _ask();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
+                  key: const ValueKey('aiInput'),
+                  controller: _aiInput,
+                  focusNode: reader?.searchFocus, // PC: Ctrl+F로 커서
+                  autofocus: true,
+                  minLines: 1,
+                  maxLines: 6,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  decoration: InputDecoration(
+                    hintText: _turns.isEmpty ? '질문을 입력하세요' : '이어서 질문하기',
+                    helperText: isDesktop ? 'Enter 보내기 · Shift+Enter 줄바꿈' : null,
+                    helperStyle: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: IconButton.filled(
+                tooltip: '보내기',
+                icon: const Icon(Icons.arrow_upward),
+                onPressed: _busy ? null : _ask,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _answerCard(AiAnswer r, ColorScheme scheme) {
     final catalog = _repo.catalog;
+    final answer = r.answer;
     // 답변 속 「법령명」 제○조, "감사기준서 315 문단 12", "K-IFRS 제1116호 문단 22" 표기를 눌러 이동할 수 있게 한다
-    final domain = _ai?.domain ?? AiDomain.tax;
+    final domain = r.domain;
     final audit = domain.isStandard; // 문단 단위 기준서
     final ctx = LinkContext(
       docId: answerDocId,
@@ -436,13 +560,13 @@ class _SearchScreenState extends State<SearchScreen> {
               const SizedBox(height: 10),
               ...answerLines(answer, ctx, scheme),
               const SizedBox(height: 10),
-              if (_ai != null && (_ai!.retries > 0 || !_ai!.sufficient))
+              if (r.retries > 0 || !r.sufficient)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: Text(
                       [
-                        if (_ai!.retries > 0) '근거가 부족해 ${_ai!.retries}번 더 찾아 보완한 답변입니다.',
-                        if (!_ai!.sufficient) '찾은 원문만으로는 충분히 답하지 못했습니다.',
+                        if (r.retries > 0) '근거가 부족해 ${r.retries}번 더 찾아 보완한 답변입니다.',
+                        if (!r.sufficient) '찾은 원문만으로는 충분히 답하지 못했습니다.',
                       ].join(' '),
                       style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
                 ),
@@ -456,12 +580,6 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-
-  Widget _sectionHeader(String text, ColorScheme scheme) => Container(
-        color: scheme.surfaceContainerHighest,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Text(text, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-      );
 
   Widget _tile(SearchHit h, ColorScheme scheme) {
     final a = h.article;

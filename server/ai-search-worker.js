@@ -272,7 +272,14 @@ export default {
       return json({ error: 'bad request' }, 400);
     }
     const question = String(body.q || '').trim();
-    if (!question || question.length > 500) return json({ error: 'question length' }, 400);
+    if (!question || question.length > 2000) return json({ error: 'question length' }, 400);
+    // 이어서 묻기: 앱이 보낸 앞 대화(최근 3개). 이번 질문의 생략된 말("그럼 이건?")을 이 맥락으로 채운다
+    const history = (Array.isArray(body.history) ? body.history.slice(-3) : [])
+      .map((t) => `질문: ${String(t.q || '').slice(0, 2000)}\n답변: ${String(t.a || '').slice(0, 1600)}`)
+      .join('\n\n');
+    const context = history
+      ? `[앞선 대화 — 이번 질문은 이 대화에 이어지는 질문일 수 있다. 생략된 대상·조건은 앞 대화에서 찾아 해석한다]\n${history}\n\n[이번 질문]\n`
+      : '';
 
     const planModel = env.GEMINI_MODEL || DEFAULT_MODEL;
     const answerModel = env.GEMINI_ANSWER_MODEL || planModel;
@@ -284,8 +291,8 @@ export default {
       call = {
         model: planModel,
         instruction: { audit: AUDIT_PLAN, accounting: ACC_PLAN, listing: LIST_PLAN, auto: AUTO_PLAN }[domain] || PLAN_INSTRUCTION,
-        userText: scope.length ? `[찾을 범위: ${scope.join(', ')}]\n${question}` : question,
-        maxTokens: 1500,
+        userText: (scope.length ? `[찾을 범위: ${scope.join(', ')}]\n` : '') + context + question,
+        maxTokens: 4000, // 생각도 이 한도에 들어간다
         thinking: 'LOW',
       };
     } else if (body.mode === 'answer') {
@@ -303,7 +310,7 @@ export default {
       call = {
         model: answerModel,
         instruction: kind[1],
-        userText: `질문: ${question}\n\n${kind[0]}:\n\n${text}`,
+        userText: `${context}질문: ${question}\n\n${kind[0]}:\n\n${text}`,
         maxTokens: 16384, // 생각(thinking)도 이 한도에 들어가므로 넉넉히 (모자라면 답이 잘려 parse 오류)
         thinking: 'MEDIUM',
       };

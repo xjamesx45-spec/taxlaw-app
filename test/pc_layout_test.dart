@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taxlaw_app/ai_search.dart';
 import 'package:taxlaw_app/link_context.dart';
 import 'package:taxlaw_app/linker.dart';
 import 'package:taxlaw_app/main.dart';
@@ -567,6 +568,70 @@ void main() {
     await tester.scrollUntilVisible(btn, 300,
         scrollable: find.descendant(of: find.byType(ExportScreen), matching: find.byType(Scrollable)).first);
     expect(btn, findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('AI 대화(PC): 아래 질문 칸, Enter 보내기·Shift+Enter 줄바꿈, 이어서 묻기', (tester) async {
+    final bodies = <Map<String, dynamic>>[];
+    aiPostOverride = (body, _) async {
+      bodies.add(body);
+      if (body['mode'] == 'plan') return {'domain': 'tax', 'queries': ['대손금'], 'articles': ['법인세법 제19조의2']};
+      final follow = body['history'] != null;
+      return {
+        'answer': follow
+            ? '대손금을 손금에 넣으려면 대손사유가 있어야 합니다.\n「법인세법」 제19조의2제1항'
+            : '대손금은 일정한 요건을 갖추면 손금에 산입합니다.\n「법인세법」 제19조의2제1항\n\n'
+                '- 채무자의 파산 등으로 회수할 수 없는 채권이 대상입니다.\n  「법인세법 시행령」 제19조의2제1항',
+        'cited': ['법인세법 제19조의2'],
+        'sufficient': true,
+        'more_queries': [],
+      };
+    };
+    addTearDown(() => aiPostOverride = null);
+    await _pumpApp(tester, const Size(1400, 900));
+    await openSearch(tester);
+    await tester.tap(find.text('AI 질문'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI 질문'), findsWidgets);
+    final input = find.byKey(const ValueKey('aiInput'));
+    expect(input, findsOneWidget);
+    // 질문 칸은 화면 아래쪽
+    expect(tester.getRect(input).top, greaterThan(700));
+    await _shot(tester, 'chat_0_empty');
+
+    await tester.tap(input);
+    await tester.enterText(input, '대손금은 언제 손금이 돼?');
+    // Shift+Enter: 보내지 않고 줄을 바꾼다
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(bodies, isEmpty);
+    // Enter: 보낸다
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settleLoad(tester);
+    await tester.pumpAndSettle();
+    expect(bodies.first['q'], '대손금은 언제 손금이 돼?');
+    expect(find.text('대손금은 언제 손금이 돼?'), findsOneWidget); // 질문 말풍선
+    expect(find.textContaining('일정한 요건을 갖추면', findRichText: true), findsOneWidget);
+    expect(find.text('이어서 질문하기'), findsOneWidget);
+    await _shot(tester, 'chat_1_answer');
+
+    // 이어서 묻기: 앞 대화가 함께 간다
+    await tester.enterText(input, '그럼 요건은?');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settleLoad(tester);
+    await tester.pumpAndSettle();
+    final plan2 = bodies.where((b) => b['mode'] == 'plan').last;
+    expect((plan2['history'] as List).single['q'], '대손금은 언제 손금이 돼?');
+    expect(find.textContaining('대손사유가 있어야', findRichText: true), findsOneWidget);
+    await _shot(tester, 'chat_2_follow');
+
+    // 새 대화
+    await tester.tap(find.byTooltip('새 대화'));
+    await tester.pumpAndSettle();
+    expect(find.text('그럼 요건은?'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('AI 답변: 근거 줄은 본문 아래 작게, 눌러서 이동', (tester) async {

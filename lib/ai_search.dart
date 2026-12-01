@@ -75,6 +75,9 @@ class AiAnswer {
       {this.retries = 0, this.sufficient = true});
 }
 
+/// 화면 테스트용: 중계 서버 대신 쓸 가짜
+AiPost? aiPostOverride;
+
 /// 중계 서버 호출 (테스트에서는 가짜로 바꿔 끼운다)
 typedef AiPost = Future<Map<String, dynamic>> Function(Map<String, dynamic> body, Duration timeout);
 
@@ -154,9 +157,13 @@ Future<AiAnswer> askAiAnswer(
   Set<String>? docIds,
   List<String> scopeNames = const [],
   AiDomain? domain,
+  List<AiTurn> history = const [],
   required void Function(String) onStep,
-  AiPost post = _post,
+  AiPost? post,
 }) async {
+  // 이어서 묻기: 앞 대화(최근 3개)를 함께 보내 "그럼 이건?" 같은 질문도 맥락으로 이해하게 한다
+  post ??= aiPostOverride ?? _post;
+  final hist = aiHistoryJson(history);
   // 1) 영역 판단·검색어 만들기
   onStep('질문을 분석해 검색어를 만드는 중…');
   final plan = await post({
@@ -164,6 +171,7 @@ Future<AiAnswer> askAiAnswer(
     'q': question,
     'laws': scopeNames,
     'domain': domain?.code ?? 'auto',
+    if (hist.isNotEmpty) 'history': hist,
   }, const Duration(seconds: 40));
   final dom = domain ?? AiDomain.of(plan['domain'] as String?) ?? AiDomain.tax;
   // 검색 범위: 고른 범위가 있으면 그것, 없으면 판단한 영역의 문서 전체
@@ -181,6 +189,15 @@ Future<AiAnswer> askAiAnswer(
   // 2) 앱에서 검색
   onStep('검색어 ${queries.length}개로 ${dom.isStandard ? '기준서 문단' : '조문'}을 찾는 중…');
   final picked = _collect(index, catalog, queries, suggested, scope, _maxSources, const {});
+  // 이어서 묻기: 바로 앞 답변의 근거 조문도 다시 읽힌다 (같은 조문을 두고 묻는 경우가 많다)
+  if (history.isNotEmpty) {
+    final have = {for (final h in picked) _key(h)};
+    final carry = [
+      for (final h in history.last.answer.cited)
+        if (have.add(_key(h))) h
+    ].take(6).toList();
+    picked.insertAll(0, carry);
+  }
   if (picked.isEmpty) {
     throw AiSearchException('관련 ${dom.unit}을 찾지 못했습니다.\n'
         'AI 검색어: ${queries.join(', ')}');
@@ -188,7 +205,7 @@ Future<AiAnswer> askAiAnswer(
 
   // 3) 원문을 읽고 답변 + 충분한지 판정
   onStep('${_unit(dom)} ${picked.length}개를 읽고 답변을 작성하는 중…');
-  var result = await _answer(post, question, dom, picked, queries);
+  var result = await _answer(post, question, dom, picked, queries, hist);
   final tried = {...queries};
 
   // 4) 답이 부족하거나 근거가 찾은 원문과 맞지 않으면 다른 검색어로 더 찾아 다시 답변
@@ -210,7 +227,7 @@ Future<AiAnswer> askAiAnswer(
     queries.addAll(more);
     onStep('답과 맞는 근거가 부족해 ${_unit(dom)} ${extra.length}개를 더 찾아 다시 답변하는 중… '
         '($retries/$maxAiRetries)');
-    result = await _answer(post, question, dom, picked, queries);
+    result = await _answer(post, question, dom, picked, queries, hist);
   }
 
   final answer = (result['answer'] as String? ?? '').trim();
@@ -347,8 +364,24 @@ String sourceRef(SearchHit h) {
   return '「${d.name}」 ${h.article.heading}';
 }
 
-Future<Map<String, dynamic>> _answer(
-    AiPost post, String question, AiDomain domain, List<SearchHit> hits, List<String> queries) {
+/// 앞선 대화 한 번 (질문과 AI 답변)
+class AiTurn {
+  final String question;
+  final AiAnswer answer;
+  const AiTurn(this.question, this.answer);
+}
+
+/// 서버에 보낼 앞 대화: 최근 3개, 답변은 앞부분 1500자까지 (보내는 양을 줄인다)
+List<Map<String, String>> aiHistoryJson(List<AiTurn> history) => [
+      for (final t in history.length > 3 ? history.sublist(history.length - 3) : history)
+        {
+          'q': t.question,
+          'a': t.answer.answer.length > 1500 ? '${t.answer.answer.substring(0, 1500)}…' : t.answer.answer,
+        }
+    ];
+
+Future<Map<String, dynamic>> _answer(AiPost post, String question, AiDomain domain, List<SearchHit> hits,
+    List<String> queries, List<Map<String, String>> history) {
   final terms = queries.expand((q) => parseQuery(q)).expand((g) => g).toSet();
   var total = 0;
   final sources = <Map<String, String>>[];
@@ -358,7 +391,13 @@ Future<Map<String, dynamic>> _answer(
     total += text.length;
     sources.add({'ref': sourceRef(h), 'text': text});
   }
-  return post({'mode': 'answer', 'domain': domain.code, 'q': question, 'sources': sources},
+  return post({
+    'mode': 'answer',
+    'domain': domain.code,
+    'q': question,
+    'sources': sources,
+    if (history.isNotEmpty) 'history': history,
+  },
       const Duration(seconds: 90));
 }
 
