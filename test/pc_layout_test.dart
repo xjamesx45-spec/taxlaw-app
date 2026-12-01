@@ -497,6 +497,38 @@ void main() {
     await _shot(tester, 'krx_pc_search');
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets('PC: 검색 범위 칩을 화살표·휠로 좌우로 옮긴다', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await tester.tap(find.text('조문 검색 · AI 검색'));
+    await tester.pumpAndSettle();
+    final chips = find.byKey(const ValueKey('scopeChips'));
+    double offset() => tester.state<ScrollableState>(find.descendant(of: chips, matching: find.byType(Scrollable))).position.pixels;
+    // 처음에는 왼쪽 끝: 오른쪽 화살표만
+    expect(find.byTooltip('뒤 범위'), findsOneWidget);
+    expect(find.byTooltip('앞 범위'), findsNothing);
+    await _shot(tester, 'scope_1_start');
+    await tester.tap(find.byTooltip('뒤 범위'));
+    await tester.pumpAndSettle();
+    expect(offset(), greaterThan(100));
+    expect(find.byTooltip('앞 범위'), findsOneWidget);
+    await _shot(tester, 'scope_2_moved');
+    // 마우스 휠(세로)로도 가로로 옮긴다
+    final before = offset();
+    await tester.sendEventToBinding(PointerScrollEvent(position: tester.getCenter(chips), scrollDelta: const Offset(0, 120)));
+    await tester.pump();
+    expect(offset(), greaterThan(before));
+    // 고른 칩은 보이는 곳에 있다
+    for (var i = 0; i < 10 && find.text('코스닥시장 전체').evaluate().isEmpty; i++) {
+      await tester.tap(find.byTooltip('뒤 범위'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('코스닥시장 전체'));
+    await tester.pumpAndSettle();
+    final r = tester.getRect(find.text('코스닥시장 전체'));
+    final bar = tester.getRect(chips);
+    expect(r.left >= bar.left && r.right <= bar.right, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets('PC: Claude 프로젝트용 내보내기 화면 (폰에는 버튼이 없다)', (tester) async {
     await _pumpApp(tester, const Size(1400, 900));
     await tester.tap(find.byTooltip('Claude 프로젝트용 내보내기'));

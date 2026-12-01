@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
 import '../ai_search.dart';
@@ -282,26 +283,18 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _familyFilter() {
     final scopes = _scopes;
-    return SizedBox(
-      height: 44,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: [
-          for (final l in [null, ...scopes])
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                label: Text(l == null ? '전체' : (l.id.startsWith('g:') ? '${l.name} 전체' : l.name)),
-                selected: _family == l?.id,
-                onSelected: (_) {
-                  setState(() => _family = l?.id);
-                  if (_mode == SearchMode.normal) _run();
-                },
-              ),
-            ),
-        ],
-      ),
+    return ScopeChipBar(
+      children: [
+        for (final l in [null, ...scopes])
+          ChoiceChip(
+            label: Text(l == null ? '전체' : (l.id.startsWith('g:') ? '${l.name} 전체' : l.name)),
+            selected: _family == l?.id,
+            onSelected: (_) {
+              setState(() => _family = l?.id);
+              if (_mode == SearchMode.normal) _run();
+            },
+          ),
+      ],
     );
   }
 
@@ -477,4 +470,119 @@ class _Scope {
   final List<DocMeta> docs;
   final List<String> familyNames;
   const _Scope(this.id, this.name, this.docs, this.familyNames);
+}
+
+/// 검색 범위 칩 한 줄. 손가락으로 밀거나, PC에서는 마우스로 끌기·휠·양쪽 화살표로 좌우로 옮긴다.
+/// 고른 칩이 바뀌면 그 칩이 보이게 옮겨 온다.
+class ScopeChipBar extends StatefulWidget {
+  final List<Widget> children;
+  const ScopeChipBar({super.key, required this.children});
+
+  @override
+  State<ScopeChipBar> createState() => _ScopeChipBarState();
+}
+
+class _ScopeChipBarState extends State<ScopeChipBar> {
+  final _scroll = ScrollController();
+  final _keys = <GlobalKey>[];
+  int? _selected;
+  bool _canLeft = false, _canRight = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _updateArrows(ScrollMetrics m) {
+    final l = m.pixels > 1, r = m.pixels < m.maxScrollExtent - 1;
+    if (l != _canLeft || r != _canRight) {
+      setState(() {
+        _canLeft = l;
+        _canRight = r;
+      });
+    }
+  }
+
+  void _page(int dir) {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    final to = (p.pixels + dir * p.viewportDimension * 0.7).clamp(0.0, p.maxScrollExtent);
+    _scroll.animateTo(to, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    while (_keys.length < widget.children.length) {
+      _keys.add(GlobalKey());
+    }
+    final sel = widget.children.indexWhere((c) => c is ChoiceChip && c.selected);
+    if (sel >= 0 && sel != _selected) {
+      final first = _selected == null;
+      _selected = sel;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _keys[sel].currentContext;
+        if (ctx != null && ctx.mounted) {
+          Scrollable.ensureVisible(ctx,
+              alignment: 0.5, duration: first ? Duration.zero : const Duration(milliseconds: 200));
+        }
+      });
+    }
+    final list = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) {
+        _updateArrows(n.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          _updateArrows(n.metrics);
+          return false;
+        },
+        child: ScrollConfiguration(
+          // PC: 마우스로 끌어서도 옮긴다
+          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+          child: Listener(
+            // PC: 세로 휠을 가로 이동으로
+            onPointerSignal: (e) {
+              if (e is PointerScrollEvent && _scroll.hasClients && e.scrollDelta.dy != 0) {
+                final p = _scroll.position;
+                _scroll.jumpTo((p.pixels + e.scrollDelta.dy).clamp(0.0, p.maxScrollExtent));
+              }
+            },
+            child: ListView(
+              key: const ValueKey('scopeChips'),
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (var i = 0; i < widget.children.length; i++)
+                  Padding(
+                    key: _keys[i],
+                    padding: const EdgeInsets.only(right: 6),
+                    child: widget.children[i],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return SizedBox(
+      height: 44,
+      child: !isDesktop ? list : Row(children: [_arrow(-1, _canLeft), Expanded(child: list), _arrow(1, _canRight)]),
+    );
+  }
+
+  /// 더 옮길 곳이 있을 때만 보이는 화살표 (PC)
+  Widget _arrow(int dir, bool can) => SizedBox(
+        width: 32,
+        child: can
+            ? IconButton(
+                tooltip: dir < 0 ? '앞 범위' : '뒤 범위',
+                padding: EdgeInsets.zero,
+                icon: Icon(dir < 0 ? Icons.chevron_left : Icons.chevron_right),
+                onPressed: () => _page(dir),
+              )
+            : null,
+      );
 }
