@@ -22,6 +22,8 @@
   - 문단 번호는 글자로 되어 있다: "22", "B3", "5.5.1", "한2.1", "13.6", "실13.2", 재무회계개념체계는 "7." 형식. 인용은 `linkifyKasb` (키 "p22", "p13.6")
   - 저작권: K-IFRS 파일 앞의 국제회계기준재단 안내에 따르면 "기준서 본문" 한국어판은 한국 내 사용에 한해 재출간 허용. 결론도출근거·적용사례·개념체계는 그 범위가 아니다. 사용자가 한국 내에서만 쓰는 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
 - `Catalog.withGroupsFrom`: 서버(GitHub) 목록에 없는 묶음은 앱에 든 것을 유지한다 (새 묶음을 앱에 먼저 넣어도 업데이트 확인 때 사라지지 않게)
+- PC 전용 "Claude 프로젝트용 내보내기" (`screens/export_screen.dart`, 첫 화면 오른쪽 위 버튼): 고른 범위의 원문을 Markdown(`export.dart`의 `docToMarkdown`)으로 `문서\실무 법규집 내보내기\날짜\`에 저장하고 프로젝트 지침 글을 함께 만든다. claude.ai 프로젝트에 자동으로 올리는 공개 API는 없어서 파일 끌어다 놓기는 사용자가 한다
+- 다른 PC로 옮기기: `tool/package_windows.ps1` (빌드 → `dist\실무법규집-windows-날짜.zip`, `-OneDrive`면 OneDrive\실무 법규집\에 복사). zip은 약 16MB라 `SendUserFile`로도 보낼 수 있다. 앱 안에 AI 확인값이 있으므로 공개 장소 금지
 - `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다. 고치면 Cloudflare 대시보드에 코드를 붙여 넣어 배포해야 한다 (깃 push만으로는 반영 안 됨)
 
 ## 깃에 없는 파일 (PC마다 직접 복사)
@@ -34,6 +36,8 @@
 dart tool/collect.dart            # 개정된 법령만 받기 (--force: 전부)
 dart tool/check.dart              # 데이터 점검 / dart tool/check.dart corp_decree 19-2
 dart run tool/collect_ksa.dart    # 회계감사기준 (새 전문만, --force, --file 전문.zip)
+dart run tool/collect_kasb.dart   # K-IFRS·일반기업회계기준 (바뀐 것만, --force, --cache 폴더)
+powershell -ExecutionPolicy Bypass -File tool\package_windows.ps1 [-OneDrive]   # 다른 PC용 zip
 flutter test
 flutter build apk --release --dart-define-from-file=tool/.app_secrets.json
 flutter build windows --release --dart-define-from-file=tool/.app_secrets.json   # → build\windows\x64\runner\Release\taxlaw_app.exe

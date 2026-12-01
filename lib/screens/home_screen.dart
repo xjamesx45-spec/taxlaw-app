@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../repository.dart';
 import '../settings.dart';
+import '../reader.dart';
+import 'export_screen.dart';
 import 'family_screen.dart';
 import 'search_screen.dart';
 
@@ -54,6 +56,14 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('실무 법규집'),
         actions: [
+          // PC 전용: Claude 프로젝트에 올릴 원문 파일 만들기
+          if (isDesktop)
+            IconButton(
+              tooltip: 'Claude 프로젝트용 내보내기',
+              icon: const Icon(Icons.save_alt),
+              onPressed: () => Navigator.of(context, rootNavigator: true)
+                  .push(MaterialPageRoute(builder: (_) => const ExportScreen())),
+            ),
           IconButton(
             tooltip: '업데이트 확인',
             onPressed: _checking ? null : () => _update(),

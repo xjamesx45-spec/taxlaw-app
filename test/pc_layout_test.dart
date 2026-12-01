@@ -14,6 +14,7 @@ import 'package:taxlaw_app/repository.dart';
 import 'package:flutter/gestures.dart';
 import 'package:taxlaw_app/screens/article_list_screen.dart';
 import 'package:taxlaw_app/screens/article_screen.dart';
+import 'package:taxlaw_app/screens/export_screen.dart';
 import 'package:taxlaw_app/screens/search_screen.dart';
 import 'package:taxlaw_app/screens/wide_home_screen.dart';
 import 'package:taxlaw_app/settings.dart';
@@ -444,4 +445,25 @@ void main() {
     expect(reader.current!.doc.name, '일반기업회계기준 제27장');
     await _shot(tester, 'kasb_pc_2');
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('PC: Claude 프로젝트용 내보내기 화면 (폰에는 버튼이 없다)', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await tester.tap(find.byTooltip('Claude 프로젝트용 내보내기'));
+    await settleLoad(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Claude 프로젝트용 내보내기'), findsOneWidget);
+    await tester.tap(find.text('법인세법'));
+    await tester.tap(find.text('K-IFRS'));
+    await tester.pumpAndSettle();
+    await _shot(tester, 'export_pc');
+    final btn = find.textContaining('내보내기 (2개 범위');
+    await tester.scrollUntilVisible(btn, 300,
+        scrollable: find.descendant(of: find.byType(ExportScreen), matching: find.byType(Scrollable)).first);
+    expect(btn, findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('폰에는 내보내기 버튼이 없다', (tester) async {
+    await _pumpApp(tester, const Size(400, 850));
+    expect(find.byTooltip('Claude 프로젝트용 내보내기'), findsNothing);
+  });
 }

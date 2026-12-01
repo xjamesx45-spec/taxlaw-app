@@ -51,3 +51,6 @@ app.*.map.json
 tool/.law_oc
 
 tool/.app_secrets.json
+
+# 다른 PC용 묶음 (tool/package_windows.ps1)
+/dist/
