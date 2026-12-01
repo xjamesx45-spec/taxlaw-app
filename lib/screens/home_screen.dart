@@ -4,9 +4,12 @@ import '../models.dart';
 import '../repository.dart';
 import '../settings.dart';
 import '../reader.dart';
+import '../updater.dart';
+import '../version.dart';
 import 'export_screen.dart';
 import 'family_screen.dart';
 import 'search_screen.dart';
+import 'update_dialog.dart';
 
 /// 첫 화면: 세법 (나중에 회계감사기준, IFRS 추가)
 class HomeScreen extends StatefulWidget {
@@ -44,9 +47,37 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (e) {
       if (!silent) msg = '업데이트 확인 실패: 인터넷 연결을 확인해 주세요.';
     }
+    // 앱 새 버전 (GitHub 릴리스)
+    final release = await fetchLatestRelease();
     if (!mounted) return;
-    setState(() => _checking = false);
+    setState(() {
+      _checking = false;
+      _release = release != null && release.isNewer && release.url != null ? release : null;
+    });
+    if (!silent && _release == null && release != null) {
+      msg = '${msg ?? '이미 최신 법령입니다.'}\n앱도 최신 버전입니다 ($appVersion).';
+    }
     if (msg != null) messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  AppRelease? _release; // 받을 수 있는 앱 새 버전
+
+  Widget _updateCard(AppRelease r) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Material(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+        child: ListTile(
+          leading: Icon(Icons.system_update, color: scheme.onPrimaryContainer),
+          title: Text('새 버전 ${r.version}이 있습니다', style: TextStyle(color: scheme.onPrimaryContainer)),
+          subtitle: Text('지금 $appVersion · 눌러서 업데이트',
+              style: TextStyle(color: scheme.onPrimaryContainer.withValues(alpha: 0.8))),
+          onTap: () => showDialog<void>(context: context, builder: (_) => UpdateDialog(release: r)),
+        ),
+      ),
+    );
   }
 
   @override
@@ -76,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: ListView(
         children: [
+          if (_release != null) _updateCard(_release!),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: InkWell(

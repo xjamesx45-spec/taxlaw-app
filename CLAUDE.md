@@ -23,7 +23,10 @@
   - 저작권: K-IFRS 파일 앞의 국제회계기준재단 안내에 따르면 "기준서 본문" 한국어판은 한국 내 사용에 한해 재출간 허용. 결론도출근거·적용사례·개념체계는 그 범위가 아니다. 사용자가 한국 내에서만 쓰는 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
 - `Catalog.withGroupsFrom`: 서버(GitHub) 목록에 없는 묶음은 앱에 든 것을 유지한다 (새 묶음을 앱에 먼저 넣어도 업데이트 확인 때 사라지지 않게)
 - PC 전용 "Claude 프로젝트용 내보내기" (`screens/export_screen.dart`, 첫 화면 오른쪽 위 버튼): 고른 범위의 원문을 Markdown(`export.dart`의 `docToMarkdown`)으로 `문서\실무 법규집 내보내기\날짜\`에 저장하고 프로젝트 지침 글을 함께 만든다. claude.ai 프로젝트에 자동으로 올리는 공개 API는 없어서 파일 끌어다 놓기는 사용자가 한다
-- 다른 PC로 옮기기: `tool/package_windows.ps1` (빌드 → `dist\실무법규집-windows-날짜.zip`, `-OneDrive`면 OneDrive\실무 법규집\에 복사). zip은 약 16MB라 `SendUserFile`로도 보낼 수 있다. 앱 안에 AI 확인값이 있으므로 공개 장소 금지
+- 다른 PC로 옮기기: `tool/package_windows.ps1` (빌드 → `dist\실무법규집-windows-날짜.zip`, `-OneDrive`면 OneDrive\실무 법규집\에 복사). zip은 약 16MB라 `SendUserFile`로도 보낼 수 있다
+- 앱 안 업데이트 (`updater.dart`, `screens/update_dialog.dart`): 앱을 켤 때·새로고침 때 GitHub 릴리스 `releases/latest`의 태그(`v1.1.0+2`)를 보고 빌드 번호가 크면 첫 화면에 "새 버전" 카드. 안드로이드는 APK를 받아 설치 화면(MethodChannel `taxlaw/update`, FileProvider `${applicationId}.updates`, 처음 한 번 "이 출처 허용"), Windows는 zip을 받아 PowerShell 스크립트가 앱 종료를 기다려 파일을 바꾸고 다시 실행
+  - 새 버전 내기: `pubspec.yaml` version과 `lib/version.dart`를 함께 올리고 커밋·push → `powershell -ExecutionPolicy Bypass -File tool\release.ps1 -Notes "바뀐 점"` (APK arm64 + Windows zip을 릴리스에 올림, git에 저장된 GitHub 로그인 사용)
+  - 안드로이드 릴리스는 arm64 전용 APK만 올린다 (versionCode = 2000 + 빌드 번호. 전체 APK는 versionCode가 작아 덮어 설치 불가)
 - `server/ai-search-worker.js` AI 검색 중계 서버 (Cloudflare Worker `taxlaw-ai.xjamesx45.workers.dev`, Gemini `gemini-3.5-flash-lite`). AI는 검색어·추천 조문만 만들고 검색은 앱이 한다. 고치면 Cloudflare 대시보드에 코드를 붙여 넣어 배포해야 한다 (깃 push만으로는 반영 안 됨)
 
 ## 깃에 없는 파일 (PC마다 직접 복사)
@@ -55,7 +58,7 @@ flutter build windows --release --dart-define-from-file=tool/.app_secrets.json  
 - 화면 PNG: `$env:SHOTS=1; flutter test test/pc_layout_test.dart` → `build\screenshots\` (PC 1400×900, 펼친 폴드 716×833, 폰 400×850)
 - 폰 전송 한도는 30MB라 전체 APK(약 53MB)는 안 간다. 폰(폴드8)에 보낼 땐 `flutter build apk --release --split-per-abi --target-platform android-arm64 --dart-define-from-file=tool/.app_secrets.json` → `app-arm64-v8a-release.apk`(약 20MB). 이 APK는 versionCode가 2001처럼 커지므로, 한 번 설치한 뒤에는 전체 APK(versionCode 1)를 덮어 설치할 수 없다
 - 두 칸 화면 조건은 `lib/reader.dart`의 `useWideLayout` (PC 폭 900 이상, 안드로이드는 폭 600·짧은 변 550 이상 = 펼친 폴드)
-- APK에는 `AI_SEARCH_TOKEN`이 들어 있으므로 GitHub Releases 등 공개된 곳에 올리지 않는다
+- APK·PC 앱에는 `AI_SEARCH_TOKEN`이 들어 있다. 사용자가 이를 알고 GitHub Releases(공개)에 올리기로 결정함 (2026-12). 중계 서버의 기기별·하루 사용량 제한은 나중에 하기로 함 (남용되면 토큰을 바꾸고 다시 빌드)
 - 진행 중인 PC 모드 작업: `docs/pc-mode.md`
 
 ## 다음 후보 기능
