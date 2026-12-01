@@ -296,7 +296,7 @@ export default {
         model: answerModel,
         instruction: kind[1],
         userText: `질문: ${question}\n\n${kind[0]}:\n\n${text}`,
-        maxTokens: 8192,
+        maxTokens: 16384, // 생각(thinking)도 이 한도에 들어가므로 넉넉히 (모자라면 답이 잘려 parse 오류)
         thinking: 'MEDIUM',
       };
     } else {
@@ -323,7 +323,10 @@ export default {
         fail = { error: 'parse' };
       }
     }
-    if (fail) return json(fail, 502);
+    if (fail) {
+      console.log("ai fail", body.mode, domain, JSON.stringify(fail)); // Cloudflare 대시보드 → Logs에서 원인 확인
+      return json(fail, 502);
+    }
     if (body.mode === 'plan') {
       const planned = domain === 'auto'
         ? (['audit', 'accounting', 'listing'].includes(out.domain) ? out.domain : 'tax')

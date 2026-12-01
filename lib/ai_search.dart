@@ -114,7 +114,14 @@ Future<Map<String, dynamic>> _post(Map<String, dynamic> body, Duration timeout, 
     return _post(body, timeout, retried: true);
   }
   if (res.statusCode >= 500) {
-    throw AiSearchException('AI 서버가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요. (오류 ${res.statusCode})');
+    // 중계 서버가 알려 준 원인 (upstream 503 = AI 과부하, parse = AI 답이 잘림)
+    var why = '';
+    try {
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      why = [j['error'], j['status']].whereType<Object>().join(' ');
+    } catch (_) {}
+    throw AiSearchException('AI 서버가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요.\n'
+        '(오류 ${res.statusCode}${why.isEmpty ? '' : ' $why'})');
   }
   if (res.statusCode != 200) {
     throw AiSearchException('AI 검색을 사용할 수 없습니다. (오류 ${res.statusCode})');
