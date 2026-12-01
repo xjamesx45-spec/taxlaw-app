@@ -39,9 +39,16 @@ $apk = Join-Path $root 'build\app\outputs\flutter-apk\app-arm64-v8a-release.apk'
 $zip = Get-ChildItem (Join-Path $root 'dist') -Filter '실무법규집-windows-*.zip' | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not (Test-Path $apk) -or -not $zip) { throw '올릴 파일이 없습니다' }
 
-# GitHub 권한 (git에 저장된 로그인)
-$cred = "protocol=https`nhost=github.com`n`n" | git credential fill
-$token = ($cred | Where-Object { $_ -like 'password=*' }) -replace '^password=', ''
+# GitHub 권한 (git에 저장된 로그인). PowerShell 5.1 파이프는 외부 프로그램 입력을 바꿔 버려서 파일로 넘긴다
+$credIn = [IO.Path]::GetTempFileName(); $credOut = [IO.Path]::GetTempFileName()
+try {
+  [IO.File]::WriteAllText($credIn, "protocol=https`nhost=github.com`n`n", (New-Object Text.UTF8Encoding $false))
+  Start-Process git -ArgumentList 'credential', 'fill' -NoNewWindow -Wait `
+    -RedirectStandardInput $credIn -RedirectStandardOutput $credOut
+  $token = ((Get-Content $credOut) | Where-Object { $_ -like 'password=*' }) -replace '^password=', ''
+} finally {
+  Remove-Item $credIn, $credOut -Force -Confirm:$false -ErrorAction SilentlyContinue
+}
 if (-not $token) { throw 'git에 저장된 GitHub 로그인이 없습니다' }
 $h = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'taxlaw-release' }
 
