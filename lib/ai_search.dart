@@ -119,6 +119,9 @@ Future<Map<String, dynamic>> _post(Map<String, dynamic> body, Duration timeout, 
     try {
       final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
       why = [j['error'], j['status']].whereType<Object>().join(' ');
+      // Gemini가 준 오류 문구 (예: "User location is not supported")
+      final m = RegExp(r'"message":\s*"([^"]{1,120})').firstMatch('${j['detail'] ?? ''}');
+      if (m != null) why = '$why: ${m[1]}';
     } catch (_) {}
     throw AiSearchException('AI 서버가 잠시 바쁩니다. 잠시 후 다시 시도해 주세요.\n'
         '(오류 ${res.statusCode}${why.isEmpty ? '' : ' $why'})');
