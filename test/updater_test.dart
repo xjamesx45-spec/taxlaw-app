@@ -52,11 +52,36 @@ void main() {
     expect(File('${app.path}${Platform.pathSeparator}data${Platform.pathSeparator}app.so').existsSync(), isTrue);
   });
 
-  test('Windows 교체 스크립트: 따옴표가 든 경로도 안전하게', () {
-    final s = windowsUpdateScript(1234, r"C:\tmp\new", r"C:\Users\it's me\실무 법규집");
-    expect(s, contains('Wait-Process -Id 1234'));
-    expect(s, contains(r"'C:\Users\it''s me\실무 법규집'"));
-    expect(s, contains("Join-Path 'C:\\tmp\\new' '*'"));
-    expect(s, contains('taxlaw_app.exe'));
+  test('Windows 교체 스크립트: 배치 파일, 경로는 환경변수로 (내용은 ASCII만)', () {
+    final s = windowsUpdateScript(1234);
+    expect(s, contains('PID eq 1234'));
+    expect(s, contains('robocopy "%TL_SRC%" "%TL_DST%" /E'));
+    expect(s, contains(r'start "" "%TL_DST%\taxlaw_app.exe"'));
+    expect(s.codeUnits.every((c) => c < 128), isTrue);
   });
+
+  test('Windows 교체 스크립트: 한글·따옴표 폴더에서 실제로 파일을 바꾼다', () async {
+    if (!Platform.isWindows) return;
+    final tmp = Directory.systemTemp.createTempSync('upd');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final src = Directory('${tmp.path}\\new\\실무 법규집')..createSync(recursive: true);
+    final dst = Directory("${tmp.path}\\it's 실무 법규집")..createSync(recursive: true);
+    File('${src.path}\\marker.txt').writeAsStringSync('v2');
+    Directory('${src.path}\\data').createSync();
+    File('${src.path}\\data\\app.so').writeAsStringSync('new');
+    File('${dst.path}\\marker.txt').writeAsStringSync('v1');
+    Directory('${dst.path}\\data').createSync();
+    File('${dst.path}\\data\\app.so').writeAsStringSync('old');
+    // 다시 실행할 앱 대신 바로 끝나는 프로그램 (없는 파일을 start하면 오류 창이 떠서 멈춘다)
+    File(r'C:\Windows\System32\whoami.exe').copySync('${src.path}\\taxlaw_app.exe');
+    final script = File('${tmp.path}\\update.cmd')
+      ..writeAsStringSync(windowsUpdateScript(999999).replaceAll('\n', '\r\n'));
+    final log = File('${tmp.path}\\update.log');
+    final r = await Process.run('cmd.exe', ['/d', '/c', script.path],
+        environment: {'TL_SRC': src.path, 'TL_DST': dst.path, 'TL_LOG': log.path});
+    expect(r.exitCode, isNot(isNegative));
+    expect(File('${dst.path}\\marker.txt').readAsStringSync(), 'v2');
+    expect(File('${dst.path}\\data\\app.so').readAsStringSync(), 'new');
+    expect(utf8.decode(log.readAsBytesSync(), allowMalformed: true), contains('copy ok'));
+  }, timeout: const Timeout(Duration(minutes: 1)));
 }

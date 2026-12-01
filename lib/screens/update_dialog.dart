@@ -20,10 +20,15 @@ class _UpdateDialogState extends State<UpdateDialog> with WidgetsBindingObserver
   bool _needPermission = false; // 안드로이드: "이 출처 허용"이 꺼져 있음
   bool _installerOpened = false;
 
+  String? _lastFailure; // Windows: 지난번 파일 바꾸기가 실패한 기록 파일
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    lastUpdateFailure().then((p) {
+      if (mounted && p != null) setState(() => _lastFailure = p);
+    });
   }
 
   @override
@@ -100,6 +105,12 @@ class _UpdateDialogState extends State<UpdateDialog> with WidgetsBindingObserver
           if (Platform.isWindows && !busy && _error == null)
             Text('받은 뒤 앱이 잠시 닫혔다가 새 버전으로 다시 열립니다.',
                 style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (_lastFailure != null && !busy) ...[
+            const SizedBox(height: 8),
+            Text('지난번 업데이트에서 파일을 바꾸지 못했습니다. 다시 시도해도 안 되면 GitHub 릴리스에서 zip을 받아 '
+                '앱 폴더에 덮어 풀어 주세요.\n기록: $_lastFailure',
+                style: TextStyle(color: scheme.error)),
+          ],
           if (_error != null) Text(_error!, style: TextStyle(color: scheme.error)),
         ]),
       ),

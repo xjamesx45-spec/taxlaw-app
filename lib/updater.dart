@@ -134,12 +134,25 @@ Future<void> downloadAndInstall(AppRelease r, void Function(double) onProgress) 
     final appDir = findAppFolder(src);
     if (appDir == null) throw UpdateException('받은 파일에서 taxlaw_app.exe를 찾지 못했습니다.');
     final dest = File(Platform.resolvedExecutable).parent.path;
-    final script = File('${tmp.path}\\update.ps1');
-    // 한글 경로를 위해 BOM 있는 UTF-8로 쓴다 (Windows PowerShell 5.1)
-    script.writeAsBytesSync([0xEF, 0xBB, 0xBF, ...utf8.encode(windowsUpdateScript(pid, appDir.path, dest))]);
+    // 앱 폴더에 쓸 수 없으면(Program Files 등) 앱을 닫기 전에 알린다
+    try {
+      final probe = File('$dest\\.update_check');
+      probe.writeAsStringSync('x');
+      probe.deleteSync();
+    } catch (_) {
+      throw UpdateException('앱 폴더($dest)에 파일을 쓸 수 없어 자동 업데이트를 할 수 없습니다.\n'
+          'GitHub 릴리스에서 zip을 받아 직접 풀어 주세요.');
+    }
+    // PowerShell 스크립트는 회사 PC의 실행 정책(그룹 정책)에 막힐 수 있어 배치 파일(cmd)을 쓴다.
+    // 한글 경로는 배치 파일 안에 쓰지 않고 환경변수로 넘긴다 (cmd가 배치 파일을 코드 페이지 949로 읽기 때문)
+    final script = File('${tmp.path}\\update.cmd');
+    script.writeAsStringSync(windowsUpdateScript(pid).replaceAll('\n', '\r\n'));
+    final log = windowsUpdateLog(tmp.path);
+    if (log.existsSync()) log.deleteSync();
     await Process.start(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script.path],
+      'cmd.exe',
+      ['/d', '/c', script.path],
+      environment: {'TL_SRC': appDir.path, 'TL_DST': dest, 'TL_LOG': log.path},
       mode: ProcessStartMode.detached,
     );
     exit(0);
@@ -170,17 +183,38 @@ Directory? findAppFolder(Directory root) {
   return null;
 }
 
-/// Windows: 앱이 닫히길 기다렸다가 새 파일로 바꾸고 다시 실행하는 PowerShell
-String windowsUpdateScript(int appPid, String from, String to) {
-  String q(String s) => "'${s.replaceAll("'", "''")}'";
-  return '''
-\$ErrorActionPreference = 'Stop'
-try { Wait-Process -Id $appPid -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-Start-Sleep -Milliseconds 500
-for (\$i = 0; \$i -lt 10; \$i++) {
-  try { Copy-Item -Path (Join-Path ${q(from)} '*') -Destination ${q(to)} -Recurse -Force; break }
-  catch { Start-Sleep -Seconds 1 }
+/// Windows 업데이트 기록 (실패했을 때 다음 실행에서 알려 주려고 남긴다)
+File windowsUpdateLog(String tmpDir) => File('$tmpDir\\update.log');
+
+/// 지난 업데이트 기록. 파일 바꾸기가 실패했으면 그 기록, 아니면 null
+Future<String?> lastUpdateFailure() async {
+  if (!Platform.isWindows) return null;
+  try {
+    final log = windowsUpdateLog('${(await getTemporaryDirectory()).path}\\updates');
+    if (!log.existsSync()) return null;
+    final text = utf8.decode(log.readAsBytesSync(), allowMalformed: true); // robocopy 출력은 코드 페이지 949
+    return text.contains('copy ok') ? null : log.path;
+  } catch (_) {
+    return null;
+  }
 }
-Start-Process -FilePath (Join-Path ${q(to)} 'taxlaw_app.exe')
+
+/// Windows: 앱이 닫히길 기다렸다가 새 파일로 바꾸고 다시 실행하는 배치 파일.
+/// 경로는 환경변수 TL_SRC(새 파일), TL_DST(앱 폴더), TL_LOG(기록)로 받는다. 내용은 ASCII만 쓴다.
+String windowsUpdateScript(int appPid) => '''
+@echo off
+echo update start> "%TL_LOG%"
+set /a n=0
+:wait
+tasklist /FI "PID eq $appPid" /NH 2>nul | find " $appPid " >nul
+if errorlevel 1 goto copy
+set /a n+=1
+if %n% geq 60 goto copy
+ping -n 2 127.0.0.1 >nul
+goto wait
+:copy
+ping -n 2 127.0.0.1 >nul
+robocopy "%TL_SRC%" "%TL_DST%" /E /IS /IT /R:10 /W:1 /NP /NFL /NDL /NJH >> "%TL_LOG%"
+if errorlevel 8 (echo copy failed>> "%TL_LOG%") else (echo copy ok>> "%TL_LOG%")
+start "" "%TL_DST%\\taxlaw_app.exe"
 ''';
-}
