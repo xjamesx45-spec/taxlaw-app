@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../lib/link_context.dart';
 import '../lib/linker.dart';
 import '../lib/models.dart';
 
@@ -16,26 +17,8 @@ void main(List<String> args) {
         m.id: LawDoc.fromJson(jsonDecode(File('$_dir/${m.file}').readAsStringSync())),
   };
 
-  LinkContext ctxFor(LawDoc doc, Article a, int? para, String? item) {
-    final f = catalog.familyOf(catalog.docById(doc.id)!)!;
-    return LinkContext(
-      docId: doc.id,
-      kind: doc.kind,
-      articleKey: a.key,
-      para: para,
-      item: item,
-      actId: f.docOfKind('법')?.id,
-      decreeId: f.docOfKind('시행령')?.id,
-      ruleId: f.docOfKind('시행규칙')?.id,
-      resolveName: (n) => catalog.docByName(n)?.id,
-      familyOf: (id) {
-        final ff = catalog.familyOf(catalog.docById(id)!)!;
-        return {for (final d in ff.docs) d.kind: d.id};
-      },
-      standardDocId: (no) => catalog.docById('ksa_$no')?.id,
-      existingDocId: (id) => catalog.docById(id)?.id,
-    );
-  }
+  LinkContext ctxFor(LawDoc doc, Article a, int? para, String? item) => catalogLinkContext(catalog,
+      docId: doc.id, kind: doc.kind, articleKey: a.key, para: para, item: item);
 
   if (args.length == 2) {
     final doc = docs[args[0]]!;

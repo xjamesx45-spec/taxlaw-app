@@ -55,14 +55,26 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Set<String>? get _docIds {
-    if (_family == null) return null;
+  /// 검색 범위 칩: 법령군 하나, 또는 여러 법령군 묶음 전체("유가증권시장" = 상장·공시규정 + 자본시장법)
+  List<_Scope> get _scopes {
+    final out = <_Scope>[];
+    final seen = <String>{};
     for (final g in _repo.catalog.groups) {
+      if (g.laws.length > 1) {
+        out.add(_Scope('g:${g.id}', g.name, [for (final l in g.laws) ...l.docs], [for (final l in g.laws) l.name]));
+      }
       for (final l in g.laws) {
-        if (l.id == _family) return {for (final d in l.docs) d.id};
+        if (seen.add(l.id)) out.add(_Scope(l.id, l.name, l.docs, [l.name]));
       }
     }
-    return null;
+    return out;
+  }
+
+  _Scope? get _scope => _family == null ? null : _scopes.where((s) => s.id == _family).firstOrNull;
+
+  Set<String>? get _docIds {
+    final s = _scope;
+    return s == null ? null : {for (final d in s.docs) d.id};
   }
 
   void _onChanged(String _) {
@@ -113,17 +125,15 @@ class _SearchScreenState extends State<SearchScreen> {
     });
     try {
       final index = await _index;
-      final family = _family == null
-          ? null
-          : [for (final g in _repo.catalog.groups) ...g.laws].where((l) => l.id == _family).firstOrNull;
+      final scope = _scope;
       final r = await askAiAnswer(
         q,
         index: index,
         catalog: _repo.catalog,
         docIds: _docIds,
-        scopeNames: family == null ? const [] : [family.name],
-        // 범위를 고르면 그 영역, "전체"면 AI가 질문을 보고 세법/회계감사기준/회계기준을 정한다
-        domain: family == null ? null : AiDomain.ofKind(family.docs.first.kind),
+        scopeNames: scope == null ? const [] : scope.familyNames,
+        // 범위를 고르면 그 영역, "전체"면 AI가 질문을 보고 세법/회계감사기준/회계기준/상장·공시규정을 정한다
+        domain: scope == null || scope.docs.isEmpty ? null : AiDomain.ofDoc(scope.docs.first),
         onStep: (s) {
           if (mounted) setState(() => _step = s);
         },
@@ -271,18 +281,18 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _familyFilter() {
-    final laws = [for (final g in _repo.catalog.groups) ...g.laws];
+    final scopes = _scopes;
     return SizedBox(
       height: 44,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          for (final l in [null, ...laws])
+          for (final l in [null, ...scopes])
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: ChoiceChip(
-                label: Text(l?.name ?? '전체'),
+                label: Text(l == null ? '전체' : (l.id.startsWith('g:') ? '${l.name} 전체' : l.name)),
                 selected: _family == l?.id,
                 onSelected: (_) {
                   setState(() => _family = l?.id);
@@ -309,8 +319,10 @@ class _SearchScreenState extends State<SearchScreen> {
                   '예) 핵심감사사항은 어떻게 결정해?\n'
                   '예) 계속기업 불확실성이 있으면 감사보고서에 뭘 써야 해?\n'
                   '예) 리스이용자는 사용권자산을 어떻게 측정해?\n'
-                  '예) 일반기업회계기준에서 재고자산 저가법은?\n\n'
-                  '위에서 범위를 고르면 그 안에서만 찾습니다. "전체"면 AI가 세법·회계감사기준·회계기준 중 맞는 쪽을 고릅니다.\n'
+                  '예) 일반기업회계기준에서 재고자산 저가법은?\n'
+                  '예) 코스닥 상장사가 감사의견 한정을 받으면 상장폐지야?\n'
+                  '예) 유상증자 결정은 언제까지 공시해야 해?\n\n'
+                  '위에서 범위를 고르면 그 안에서만 찾습니다. "전체"면 AI가 세법·회계감사기준·회계기준·상장공시규정 중 맞는 쪽을 고릅니다.\n'
                   'AI 답변은 틀릴 수 있으니 근거 원문을 꼭 확인하세요.'
               : '단어로 조문을 찾습니다. 띄어쓰기는 무시합니다.\n'
                   '예) 업무용승용차, 대손금 손금불산입, 접대비\n\n'
@@ -367,13 +379,13 @@ class _SearchScreenState extends State<SearchScreen> {
     final catalog = _repo.catalog;
     // 답변 속 「법령명」 제○조, "감사기준서 315 문단 12", "K-IFRS 제1116호 문단 22" 표기를 눌러 이동할 수 있게 한다
     final domain = _ai?.domain ?? AiDomain.tax;
-    final audit = domain != AiDomain.tax; // 문단 단위 기준서
+    final audit = domain.isStandard; // 문단 단위 기준서
     final ctx = LinkContext(
       docId: answerDocId,
       kind: switch (domain) {
         AiDomain.audit => ksaKind,
         AiDomain.accounting => kasbKind,
-        AiDomain.tax => '',
+        AiDomain.tax || AiDomain.listing => '',
       },
       articleKey: '',
       standardDocId: (no) => catalog.docById('ksa_$no')?.id,
@@ -464,4 +476,13 @@ class _SearchScreenState extends State<SearchScreen> {
     if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
     return Text.rich(TextSpan(children: spans), maxLines: 3, overflow: TextOverflow.ellipsis);
   }
+}
+
+/// 검색 범위 (법령군 하나 또는 묶음 전체)
+class _Scope {
+  final String id; // 법령군 id 또는 "g:묶음id"
+  final String name;
+  final List<DocMeta> docs;
+  final List<String> familyNames;
+  const _Scope(this.id, this.name, this.docs, this.familyNames);
 }

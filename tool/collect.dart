@@ -32,10 +32,17 @@ Future<void> main(List<String> args) async {
   final client = HttpClient()..userAgent = 'taxlaw-collector/1.0';
   var changed = 0;
   var failed = 0;
+  // 같은 문서(자본시장법)가 여러 묶음에 들어 있으면 한 번만 받는다
+  final done = <String, Map<String, dynamic>>{};
   for (final g in config['groups']) {
     for (final l in g['laws']) {
       for (final d in l['docs']) {
         final name = d['name'] as String;
+        final again = done[d['id']];
+        if (again != null) {
+          d.addAll(again);
+          continue;
+        }
         try {
           final hit = await _search(client, oc, name);
           final mst = hit['법령일련번호'].toString();
@@ -53,6 +60,7 @@ Future<void> main(List<String> args) async {
 
           if (upToDate && !force) {
             record();
+            done[d['id']] = Map<String, dynamic>.from(d);
             stdout.writeln('  그대로  $name ($mst)');
             continue;
           }
@@ -63,6 +71,7 @@ Future<void> main(List<String> args) async {
           await _downloadImages(client, jsonEncode(doc));
           await File('${_outDir.path}/$file').writeAsString(jsonEncode(doc));
           record();
+          done[d['id']] = Map<String, dynamic>.from(d);
           changed++;
           stdout.writeln('  받음    $name ($mst, 조문 ${(doc['units'] as List).length}개)');
         } catch (e) {
@@ -77,11 +86,26 @@ Future<void> main(List<String> args) async {
   }
   client.close();
 
-  // laws.json에 없는 묶음(예: collect_ksa.dart가 넣은 회계감사기준)은 그대로 둔다
-  final ids = {for (final g in config['groups']) g['id']};
+  // laws.json에 없는 묶음(회계감사기준 등)과, 같은 묶음 안의 다른 법령군(collect_krx.dart가 넣은 거래소 규정)은
+  // 그대로 두고 묶음 순서도 예전대로 한다
+  final mine = {for (final g in config['groups']) g['id']: g as Map<String, dynamic>};
+  final groups = <dynamic>[];
   for (final g in (old['groups'] as List? ?? [])) {
-    if (!ids.contains(g['id'])) config['groups'].add(g);
+    final c = mine.remove(g['id']);
+    if (c == null) {
+      groups.add(g);
+      continue;
+    }
+    final ours = {for (final l in c['laws']) l['id']};
+    c['laws'] = [
+      for (final l in g['laws'])
+        if (!ours.contains(l['id'])) l,
+      ...c['laws'],
+    ];
+    groups.add(c);
   }
+  groups.addAll(mine.values);
+  config['groups'] = groups;
 
   final now = DateTime.now();
   config['updatedAt'] = changed > 0 || old['updatedAt'] == null

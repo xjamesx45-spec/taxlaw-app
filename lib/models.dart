@@ -1,7 +1,11 @@
 // 앱에서 쓰는 데이터 구조.
 // 수집 스크립트(tool/collect.dart)가 법제처 API 응답을 이 형식으로 바꿔 저장한다.
 
-const kindOrder = ['법', '시행령', '시행규칙'];
+const kindOrder = ['법', '시행령', '시행규칙', '규정', '시행세칙'];
+
+/// 한국거래소 규정(상장규정·공시규정)과 그 시행세칙의 kind
+const krxRuleKind = '규정';
+const krxDetailKind = '시행세칙';
 
 /// 전체 목록: 분류(세법 등) → 법령군(법인세법 등) → 문서(법/시행령/시행규칙)
 class Catalog {
@@ -27,12 +31,40 @@ class Catalog {
     return extra.isEmpty ? this : Catalog(updatedAt: updatedAt, groups: [...groups, ...extra]);
   }
 
+  /// 모든 문서 (자본시장법처럼 두 묶음에 함께 든 문서는 한 번만)
   Iterable<DocMeta> get allDocs sync* {
+    final seen = <String>{};
     for (final g in groups) {
       for (final l in g.laws) {
-        yield* l.docs;
+        for (final d in l.docs) {
+          if (seen.add(d.id)) yield d;
+        }
       }
     }
+  }
+
+  /// 모든 법령군 (두 묶음에 함께 든 법령군은 한 번만)
+  List<LawFamily> get allFamilies {
+    final seen = <String>{};
+    return [
+      for (final g in groups)
+        for (final l in g.laws)
+          if (seen.add(l.id)) l
+    ];
+  }
+
+  LawFamily? familyById(String id) {
+    for (final l in allFamilies) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  Group? groupById(String id) {
+    for (final g in groups) {
+      if (g.id == id) return g;
+    }
+    return null;
   }
 
   DocMeta? docById(String id) {
@@ -86,23 +118,27 @@ class LawFamily {
   final String name;
   final List<DocMeta> docs;
 
-  LawFamily({required this.id, required this.name, required this.docs});
+  /// 거래소 규정: 근거 법률의 법령군 id ("capital" = 자본시장법). 규정 속 "법", "영"이 가리키는 곳
+  final String baseLaw;
+
+  LawFamily({required this.id, required this.name, required this.docs, this.baseLaw = ''});
 
   factory LawFamily.fromJson(Map<String, dynamic> j, String groupId) {
     final id = j['id'] as String;
-    final docs = [for (final d in (j['docs'] as List? ?? [])) DocMeta.fromJson(d, id)];
+    final docs = [for (final d in (j['docs'] as List? ?? [])) DocMeta.fromJson(d, id, group: groupId)];
     // 법 → 시행령 → 시행규칙 순. 같은 kind(감사기준서 등)는 파일에 적힌 순서를 지킨다 (Dart sort는 안정 정렬이 아님)
     final order = {for (var i = 0; i < docs.length; i++) docs[i]: i};
     docs.sort((a, b) {
       final c = kindOrder.indexOf(a.kind).compareTo(kindOrder.indexOf(b.kind));
       return c != 0 ? c : order[a]!.compareTo(order[b]!);
     });
-    return LawFamily(id: id, name: j['name'] as String, docs: docs);
+    return LawFamily(id: id, name: j['name'] as String, docs: docs, baseLaw: (j['baseLaw'] ?? '') as String);
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        if (baseLaw.isNotEmpty) 'baseLaw': baseLaw,
         'docs': [for (final d in docs) d.toJson()],
       };
 
@@ -124,8 +160,10 @@ class DocMeta {
   final String effectiveDate; // 시행일자 yyyymmdd
   final bool sample;
   final String title; // 회계감사기준: 기준서 제목 (name은 "감사기준서 200")
+  final String group; // 처음 나오는 묶음 id (tax, audit, accounting, kospi, kosdaq)
 
   DocMeta({
+    this.group = '',
     required this.id,
     required this.name,
     required this.kind,
@@ -137,7 +175,8 @@ class DocMeta {
     this.title = '',
   });
 
-  factory DocMeta.fromJson(Map<String, dynamic> j, String family) => DocMeta(
+  factory DocMeta.fromJson(Map<String, dynamic> j, String family, {String group = ''}) => DocMeta(
+        group: group,
         id: j['id'] as String,
         name: j['name'] as String,
         kind: j['kind'] as String,

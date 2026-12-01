@@ -25,25 +25,31 @@ class AiSearchException implements Exception {
 enum AiDomain {
   tax('tax'),
   audit('audit'),
-  accounting('accounting'); // K-IFRS, 일반기업회계기준, 각 개념체계
+  accounting('accounting'), // K-IFRS, 일반기업회계기준, 각 개념체계
+  listing('listing'); // 유가증권시장·코스닥시장 상장규정·공시규정, 자본시장법
 
   final String code;
   const AiDomain(this.code);
 
   static AiDomain? of(String? code) => values.where((d) => d.code == code).firstOrNull;
 
-  /// 문서의 영역
-  static AiDomain ofKind(String kind) => kind == ksaKind
+  /// 문서의 영역 (거래소 묶음에 든 자본시장법도 listing)
+  static AiDomain ofDoc(DocMeta m) => m.kind == ksaKind
       ? audit
-      : kind == kasbKind
+      : m.kind == kasbKind
           ? accounting
-          : tax;
+          : (m.group == 'kospi' || m.group == 'kosdaq' || m.kind == krxRuleKind || m.kind == krxDetailKind)
+              ? listing
+              : tax;
 
   /// 이 영역에 속한 문서인지
-  bool contains(DocMeta m) => ofKind(m.kind) == this;
+  bool contains(DocMeta m) => ofDoc(m) == this;
+
+  /// 문단 단위 기준서 영역인지 (세법·거래소 규정은 조문 단위)
+  bool get isStandard => this == audit || this == accounting;
 
   /// 원문 단위 (진행 표시용)
-  String get unit => this == tax ? '조문' : '문단';
+  String get unit => isStandard ? '문단' : '조문';
 }
 
 class AiAnswer {
@@ -149,7 +155,7 @@ Future<AiAnswer> askAiAnswer(
   }
 
   // 2) 앱에서 검색
-  onStep('검색어 ${queries.length}개로 ${dom == AiDomain.tax ? '조문' : '기준서 문단'}을 찾는 중…');
+  onStep('검색어 ${queries.length}개로 ${dom.isStandard ? '기준서 문단' : '조문'}을 찾는 중…');
   final picked = _collect(index, catalog, queries, suggested, scope, _maxSources, const {});
   if (picked.isEmpty) {
     throw AiSearchException('관련 ${dom.unit}을 찾지 못했습니다.\n'

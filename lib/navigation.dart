@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'link_context.dart';
 import 'linker.dart';
 import 'models.dart';
 import 'reader.dart';
@@ -7,29 +8,9 @@ import 'repository.dart';
 import 'screens/article_screen.dart';
 
 /// 지금 읽고 있는 조문 기준으로 인용 해석에 필요한 정보를 만든다.
-LinkContext makeLinkContext(LawDoc doc, Article article, {int? para, String? item}) {
-  final catalog = LawRepository.instance.catalog;
-  final meta = catalog.docById(doc.id);
-  final family = meta == null ? null : catalog.familyOf(meta);
-  return LinkContext(
-    docId: doc.id,
-    kind: doc.kind,
-    articleKey: article.key,
-    para: para,
-    item: item,
-    actId: family?.docOfKind('법')?.id,
-    decreeId: family?.docOfKind('시행령')?.id,
-    ruleId: family?.docOfKind('시행규칙')?.id,
-    resolveName: (name) => catalog.docByName(name)?.id,
-    familyOf: (id) {
-      final m = catalog.docById(id);
-      final f = m == null ? null : catalog.familyOf(m);
-      return {for (final d in f?.docs ?? <DocMeta>[]) d.kind: d.id};
-    },
-    standardDocId: (no) => catalog.docById('ksa_$no')?.id,
-    existingDocId: (id) => catalog.docById(id)?.id,
-  );
-}
+LinkContext makeLinkContext(LawDoc doc, Article article, {int? para, String? item}) =>
+    catalogLinkContext(LawRepository.instance.catalog,
+        docId: doc.id, kind: doc.kind, articleKey: article.key, para: para, item: item);
 
 /// 인용 링크를 눌렀을 때: 해당 조문 화면을 새로 연다 (뒤로가기로 복귀).
 /// PC 두 칸 화면에서는 새 화면 대신 오른쪽 칸만 바꾼다.

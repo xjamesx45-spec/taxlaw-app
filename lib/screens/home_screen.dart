@@ -135,7 +135,8 @@ class _HomeScreenState extends State<HomeScreen> {
               title: Text(g.name, style: const TextStyle(fontSize: 18)),
               subtitle: Text(g.laws.length == 1 && g.laws.first.name == g.name
                   ? '${g.laws.first.docs.first.kind} ${g.laws.first.docs.length}개'
-                  : g.laws.map((l) => l.name).join(' · ')),
+                  // "유가증권시장 상장규정" → "상장규정"
+                  : g.laws.map((l) => l.name.startsWith('${g.name} ') ? l.name.substring(g.name.length + 1) : l.name).join(' · ')),
               trailing: const Icon(Icons.chevron_right),
               // 법령이 하나뿐인 묶음(회계감사기준)은 바로 문서 목록으로
               onTap: () => Navigator.of(context)

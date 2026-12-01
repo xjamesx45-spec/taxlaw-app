@@ -29,11 +29,15 @@ class _Scope {
 
 class _ExportScreenState extends State<ExportScreen> {
   final _repo = LawRepository.instance;
-  late final List<_Scope> _scopes = [
-    for (final g in _repo.catalog.groups)
-      for (final l in g.laws)
-        if (l.docs.any((d) => d.file.isNotEmpty)) _Scope(g, l)
-  ];
+  // 두 묶음에 함께 든 법령군(자본시장법)은 처음 묶음에만 보인다
+  late final List<_Scope> _scopes = () {
+    final seen = <String>{};
+    return [
+      for (final g in _repo.catalog.groups)
+        for (final l in g.laws)
+          if (l.docs.any((d) => d.file.isNotEmpty) && seen.add(l.id)) _Scope(g, l)
+    ];
+  }();
   final _folder = TextEditingController();
   final _docs = <String, LawDoc>{};
   bool _loading = true;

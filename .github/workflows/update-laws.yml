@@ -1,4 +1,5 @@
-# 매주 월요일 아침(한국시간 06:00) 법제처에서 개정된 세법을 받아 저장소에 올린다.
+# 매주 월요일 아침(한국시간 06:00) 법제처에서 개정된 세법·자본시장법을, KRX 법무포털에서 개정된
+# 유가증권시장·코스닥시장 상장규정·공시규정(시행세칙 포함)을 받아 저장소에 올린다.
 # 저장소 Settings → Secrets → Actions 에 LAW_OC(법제처 인증키)를 등록해야 한다.
 name: 법령 업데이트
 on:
@@ -17,6 +18,10 @@ jobs:
         env:
           LAW_OC: ${{ secrets.LAW_OC }}
         run: dart tool/collect.dart
+      - name: 거래소 상장·공시규정 받기
+        # 해외 서버에서 KRX 접속이 막히면 이 단계만 실패하고 나머지는 올린다
+        continue-on-error: true
+        run: dart tool/collect_krx.dart
       - name: 바뀐 것이 있으면 올리기
         run: |
           if [ -n "$(git status --porcelain -- assets/data)" ]; then

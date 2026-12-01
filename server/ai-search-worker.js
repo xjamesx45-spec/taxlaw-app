@@ -7,7 +7,7 @@
 //                   + 부족하면 추가 검색어(more_queries). 앱은 부족하면 더 찾아 최대 2번 다시 묻는다
 //   (mode 없음)   : 예전 앱용. 검색어(keywords) + 추천 조문(articles)
 // domain: "tax"(세법, 기본) / "audit"(회계감사기준) / "accounting"(K-IFRS·일반기업회계기준·개념체계)
-//         / "auto"(plan에서 AI가 질문을 보고 정함)
+//         / "listing"(거래소 상장·공시규정, 자본시장법) / "auto"(plan에서 AI가 질문을 보고 정함)
 //
 // 설정값 (Cloudflare 대시보드 → Worker → Settings → Variables and Secrets)
 //   GEMINI_API_KEY       (Secret, 필수)  Google AI Studio에서 발급한 키
@@ -130,13 +130,49 @@ const ACC_ANSWER = `너는 한국 회계기준 전문가(공인회계사)다. �
 8. cited: 답변에서 근거로 쓴 문단을 "K-IFRS 제1116호 문단 22" 형식으로 나열한다.
 JSON만 출력: {"answer": "...", "cited": [...], "sufficient": true, "more_queries": [...]}`;
 
-// domain "auto": 질문이 세법인지 회계감사기준인지 회계기준인지부터 정한다
+// ── 상장·공시 (한국거래소 유가증권시장·코스닥시장 상장규정·공시규정과 시행세칙, 자본시장법) ──
+
+const LIST_SCOPE = '유가증권시장·코스닥시장 상장규정, 공시규정과 각 시행세칙(한국거래소), 자본시장과 금융투자업에 관한 법률과 시행령·시행규칙';
+
+const LIST_PLAN = `너는 한국거래소 상장·공시 규정 검색 전문가다. 대상: ${LIST_SCOPE}.
+사용자 질문에 답하는 데 필요한 조문을 앱 안의 단어 검색으로 찾을 수 있도록 검색어를 만든다.
+앱 검색은 "조문에 실제로 그 글자가 있어야" 찾는다. 그래서 다음이 가장 중요하다.
+
+1. 실무 용어·줄임말을 규정에 실제로 쓰이는 용어로 바꾼다.
+   예) 상폐 → 상장폐지 / 관리종목 → 관리종목 / 실질심사 → 상장적격성 실질심사 / 보호예수 → 의무보유
+       IPO → 신규상장, 상장예비심사 / 수시공시 → 주요경영사항, 신고 / 불성실공시 → 불성실공시법인
+       감사의견 비적정 → 감사의견, 부적정, 의견거절, 한정 / 자본잠식 → 자본잠식 / 유증 → 유상증자
+       공시 시한 → 사유발생일, 당일, 다음 날 / 거래정지 → 매매거래정지
+2. 질문이 유가증권시장(코스피)인지 코스닥시장인지 드러나면 그 시장 규정 위주로. 드러나지 않으면 둘 다 찾도록 검색어를 만든다.
+   규정은 큰 원칙, 시행세칙은 세부 기준(금액·비율·서류)이 있으므로 둘 다 찾게 한다.
+3. queries: 서로 다른 각도의 검색어 4~8개. 각 검색어는 1~3단어(띄어쓰기로 구분, 모든 단어가 들어간 조문을 찾음). 조사·어미는 붙이지 않는다.
+4. articles: 관련 있다고 꽤 확신하는 조문 0~6개. "코스닥시장 상장규정 제56조", "유가증권시장 공시규정 시행세칙 제6조",
+   "자본시장과 금융투자업에 관한 법률 제161조" 형식.
+5. laws: 질문이 특정 시장이면 "유가증권시장" 또는 "코스닥시장". 아니면 빈 배열.
+JSON만 출력: {"queries": [...], "articles": [...], "laws": [...]}`;
+
+const LIST_ANSWER = `너는 한국거래소 상장·공시 실무 전문가다. 사용자 질문에 아래 "조문 원문"만 근거로 한국어로 답한다.
+
+규칙:
+1. 원문에 있는 내용만 근거로 삼는다. 원문에 없는 요건·금액·비율·기한은 쓰지 않는다. 원문만으로 답이 부족하면 그 사실을 분명히 말한다.
+2. 근거는 반드시 「코스닥시장 상장규정」 제56조제1항제3호, 「유가증권시장 공시규정 시행세칙」 제6조처럼
+   「규정 이름」 + 조·항·호로 쓴다. (앱이 이 표기를 눌러서 이동할 수 있는 링크로 바꾼다.)
+3. 유가증권시장과 코스닥시장 원문이 함께 있으면 시장을 구분해서 쓴다. 규정과 시행세칙이 함께 있으면 규정의 원칙과 세칙의 세부 기준을 이어서 설명한다.
+4. 구성: 첫 줄에 핵심 결론 1~2문장 → 이어서 요건·절차·기한·예외를 항목(- )으로 정리 → 마지막에 "근거:" 줄에 조문 나열.
+   마크다운 제목(#)이나 표는 쓰지 않는다. 문단은 줄바꿈으로 구분한다.
+5. sufficient: 받은 원문만으로 질문에 정확하고 빠짐없이 답했으면 true. 원문이 질문과 어긋나거나 핵심 조문이 빠져 있으면 false.
+6. more_queries: sufficient가 false일 때, 빠진 근거를 찾을 새 검색어(1~3단어) 2~5개. 충분하면 빈 배열.
+7. cited: 답변에서 근거로 쓴 조문을 "코스닥시장 상장규정 제56조" 형식으로 나열한다.
+JSON만 출력: {"answer": "...", "cited": [...], "sufficient": true, "more_queries": [...]}`;
+
+// domain "auto": 질문이 세법인지 회계감사기준인지 회계기준인지 상장·공시인지부터 정한다
 const AUTO_PLAN = `너는 한국 세법·회계감사기준·회계기준 검색 전문가다.
 먼저 domain을 정한다.
 - "tax": 세법(${SCOPE}) 질문. 과세·세무조정·손금·익금·세액 등 납세자 관점.
 - "audit": 회계감사(${AUDIT_SCOPE}) 질문. 감사인의 감사절차·감사보고서·감사의견·내부회계관리제도 감사 등 감사인 관점.
 - "accounting": 회계기준(${ACC_SCOPE}) 질문. 재무제표의 인식·측정·표시·공시 등 회사의 회계처리 관점.
-애매하면 질문의 주체로 정한다(감사인 → audit, 세무·과세 → tax, 회계처리 → accounting).
+- "listing": 상장·공시(${LIST_SCOPE}) 질문. 상장요건·상장폐지·관리종목·거래소 공시의무·불성실공시 등 상장회사·거래소 관점.
+애매하면 질문의 주체로 정한다(감사인 → audit, 세무·과세 → tax, 회계처리 → accounting, 상장·거래소 공시 → listing).
 그다음 정한 domain에 맞게 아래 규칙으로 검색어를 만든다.
 
 [tax 규칙]
@@ -148,7 +184,10 @@ ${AUDIT_PLAN.split('\n').slice(1, -1).join('\n')}
 [accounting 규칙]
 ${ACC_PLAN.split('\n').slice(1, -1).join('\n')}
 
-JSON만 출력: {"domain": "tax" 또는 "audit" 또는 "accounting", "queries": [...], "articles": [...], "laws": [...]}`;
+[listing 규칙]
+${LIST_PLAN.split('\n').slice(1, -1).join('\n')}
+
+JSON만 출력: {"domain": "tax" 또는 "audit" 또는 "accounting" 또는 "listing", "queries": [...], "articles": [...], "laws": [...]}`;
 
 const LEGACY_INSTRUCTION = `너는 한국 세법 조문 검색 도우미다. 대상 법령: ${SCOPE}.
 사용자의 질문을 조문에서 찾기 위한 검색어로 바꾼다. 회계·실무 용어는 세법 조문 용어로 바꾼다.
@@ -222,13 +261,13 @@ export default {
     const planModel = env.GEMINI_MODEL || DEFAULT_MODEL;
     const answerModel = env.GEMINI_ANSWER_MODEL || planModel;
     // 예전 앱은 domain을 보내지 않는다 → 세법
-    const domain = ['tax', 'audit', 'accounting', 'auto'].includes(body.domain) ? body.domain : 'tax';
+    const domain = ['tax', 'audit', 'accounting', 'listing', 'auto'].includes(body.domain) ? body.domain : 'tax';
     let call;
     if (body.mode === 'plan') {
       const scope = strings(body.laws, 4);
       call = {
         model: planModel,
-        instruction: { audit: AUDIT_PLAN, accounting: ACC_PLAN, auto: AUTO_PLAN }[domain] || PLAN_INSTRUCTION,
+        instruction: { audit: AUDIT_PLAN, accounting: ACC_PLAN, listing: LIST_PLAN, auto: AUTO_PLAN }[domain] || PLAN_INSTRUCTION,
         userText: scope.length ? `[찾을 범위: ${scope.join(', ')}]\n${question}` : question,
         maxTokens: 1500,
         thinking: 'LOW',
@@ -239,7 +278,11 @@ export default {
       const text = sources
         .map((s) => `### ${String(s.ref || '')}\n${String(s.text || '').slice(0, 6000)}`)
         .join('\n\n');
-      const kind = { audit: ['감사기준서 원문', AUDIT_ANSWER], accounting: ['기준서 원문', ACC_ANSWER] }[domain] ||
+      const kind = {
+        audit: ['감사기준서 원문', AUDIT_ANSWER],
+        accounting: ['기준서 원문', ACC_ANSWER],
+        listing: ['조문 원문', LIST_ANSWER],
+      }[domain] ||
         ['조문 원문', ANSWER_INSTRUCTION];
       call = {
         model: answerModel,
@@ -263,7 +306,9 @@ export default {
       return json({ error: 'parse' }, 502);
     }
     if (body.mode === 'plan') {
-      const planned = domain === 'auto' ? (['audit', 'accounting'].includes(out.domain) ? out.domain : 'tax') : domain;
+      const planned = domain === 'auto'
+        ? (['audit', 'accounting', 'listing'].includes(out.domain) ? out.domain : 'tax')
+        : domain;
       return json({
         domain: planned,
         queries: strings(out.queries, 10),

@@ -446,6 +446,57 @@ void main() {
     await _shot(tester, 'kasb_pc_2');
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets('유가증권시장(폰): 상장규정·공시규정·자본시장법 → 시행세칙 → 조문, 규정 인용으로 이동', (tester) async {
+    await _pumpApp(tester, const Size(400, 850));
+    final tile = find.text('유가증권시장');
+    await tester.scrollUntilVisible(tile, 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('상장규정 · 공시규정 · 자본시장과 금융투자업에 관한 법률'), findsNWidgets(2)); // 두 시장
+    await _shot(tester, 'krx_0_home');
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.text('유가증권시장 공시규정'), findsOneWidget);
+    expect(find.text('자본시장과 금융투자업에 관한 법률'), findsOneWidget);
+    await _shot(tester, 'krx_1_set');
+
+    await tester.tap(find.text('유가증권시장 상장규정'));
+    await tester.pumpAndSettle();
+    expect(find.text('규정'), findsOneWidget);
+    await _shot(tester, 'krx_2_kinds');
+    await tester.tap(find.text('시행세칙'));
+    await settleLoad(tester);
+    final art = find.textContaining('명목회사의 기준');
+    await tester.scrollUntilVisible(art, 300, scrollable: find.byType(Scrollable).last);
+    await _shot(tester, 'krx_3_list');
+    await tester.tap(art);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleScreen), findsOneWidget);
+    await _shot(tester, 'krx_4_article');
+
+    await tester.tapOnText(find.textRange.ofSubstring('제2조제1항제19호').first);
+    await settleLoad(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('제2조(정의)'), findsWidgets);
+    expect(find.text('유가증권시장 상장규정'), findsWidgets);
+    await _shot(tester, 'krx_5_link');
+  });
+
+  testWidgets('코스닥시장(PC): 세트 전체를 검색 범위로', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await tester.tap(find.text('조문 검색 · AI 검색'));
+    await tester.pumpAndSettle();
+    final chip = find.text('코스닥시장 전체');
+    await tester.scrollUntilVisible(chip, 200,
+        scrollable: find.descendant(of: find.byType(SearchScreen), matching: find.byType(Scrollable)).first);
+    await tester.tap(chip);
+    await tester.enterText(find.byType(TextField), '상장폐지');
+    await tester.pump(const Duration(milliseconds: 400));
+    await settleLoad(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('코스닥시장 상장규정'), findsWidgets);
+    expect(find.textContaining('유가증권시장'), findsNothing);
+    await _shot(tester, 'krx_pc_search');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets('PC: Claude 프로젝트용 내보내기 화면 (폰에는 버튼이 없다)', (tester) async {
     await _pumpApp(tester, const Size(1400, 900));
     await tester.tap(find.byTooltip('Claude 프로젝트용 내보내기'));

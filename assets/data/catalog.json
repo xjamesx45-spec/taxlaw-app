@@ -1355,6 +1355,170 @@
           ]
         }
       ]
+    },
+    {
+      "id": "kospi",
+      "name": "유가증권시장",
+      "laws": [
+        {
+          "id": "kospi_listing",
+          "name": "유가증권시장 상장규정",
+          "baseLaw": "capital",
+          "docs": [
+            {
+              "id": "kospi_listing",
+              "kind": "규정",
+              "name": "유가증권시장 상장규정",
+              "file": "kospi_listing.json",
+              "version": "330014540",
+              "effectiveDate": "20260923"
+            },
+            {
+              "id": "kospi_listing_detail",
+              "kind": "시행세칙",
+              "name": "유가증권시장 상장규정 시행세칙",
+              "file": "kospi_listing_detail.json",
+              "version": "330020420",
+              "effectiveDate": "20261002"
+            }
+          ]
+        },
+        {
+          "id": "kospi_disclosure",
+          "name": "유가증권시장 공시규정",
+          "baseLaw": "capital",
+          "docs": [
+            {
+              "id": "kospi_disclosure",
+              "kind": "규정",
+              "name": "유가증권시장 공시규정",
+              "file": "kospi_disclosure.json",
+              "version": "210235646",
+              "effectiveDate": "20260803"
+            },
+            {
+              "id": "kospi_disclosure_detail",
+              "kind": "시행세칙",
+              "name": "유가증권시장 공시규정 시행세칙",
+              "file": "kospi_disclosure_detail.json",
+              "version": "330012844",
+              "effectiveDate": "20260914"
+            }
+          ]
+        },
+        {
+          "id": "capital",
+          "name": "자본시장과 금융투자업에 관한 법률",
+          "docs": [
+            {
+              "id": "capital_act",
+              "kind": "법",
+              "name": "자본시장과 금융투자업에 관한 법률",
+              "file": "capital_act.json",
+              "version": "285957",
+              "effectiveDate": "20261113"
+            },
+            {
+              "id": "capital_decree",
+              "kind": "시행령",
+              "name": "자본시장과 금융투자업에 관한 법률 시행령",
+              "file": "capital_decree.json",
+              "version": "291669",
+              "effectiveDate": "20261113"
+            },
+            {
+              "id": "capital_rule",
+              "kind": "시행규칙",
+              "name": "자본시장과 금융투자업에 관한 법률 시행규칙",
+              "file": "capital_rule.json",
+              "version": "291415",
+              "effectiveDate": "20261020"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kosdaq",
+      "name": "코스닥시장",
+      "laws": [
+        {
+          "id": "kosdaq_listing",
+          "name": "코스닥시장 상장규정",
+          "baseLaw": "capital",
+          "docs": [
+            {
+              "id": "kosdaq_listing",
+              "kind": "규정",
+              "name": "코스닥시장 상장규정",
+              "file": "kosdaq_listing.json",
+              "version": "330015704",
+              "effectiveDate": "20260923"
+            },
+            {
+              "id": "kosdaq_listing_detail",
+              "kind": "시행세칙",
+              "name": "코스닥시장 상장규정 시행세칙",
+              "file": "kosdaq_listing_detail.json",
+              "version": "330020393",
+              "effectiveDate": "20261002"
+            }
+          ]
+        },
+        {
+          "id": "kosdaq_disclosure",
+          "name": "코스닥시장 공시규정",
+          "baseLaw": "capital",
+          "docs": [
+            {
+              "id": "kosdaq_disclosure",
+              "kind": "규정",
+              "name": "코스닥시장 공시규정",
+              "file": "kosdaq_disclosure.json",
+              "version": "210235314",
+              "effectiveDate": "20260803"
+            },
+            {
+              "id": "kosdaq_disclosure_detail",
+              "kind": "시행세칙",
+              "name": "코스닥시장 공시규정 시행세칙",
+              "file": "kosdaq_disclosure_detail.json",
+              "version": "330013193",
+              "effectiveDate": "20260914"
+            }
+          ]
+        },
+        {
+          "id": "capital",
+          "name": "자본시장과 금융투자업에 관한 법률",
+          "docs": [
+            {
+              "id": "capital_act",
+              "kind": "법",
+              "name": "자본시장과 금융투자업에 관한 법률",
+              "file": "capital_act.json",
+              "version": "285957",
+              "effectiveDate": "20261113"
+            },
+            {
+              "id": "capital_decree",
+              "kind": "시행령",
+              "name": "자본시장과 금융투자업에 관한 법률 시행령",
+              "file": "capital_decree.json",
+              "version": "291669",
+              "effectiveDate": "20261113"
+            },
+            {
+              "id": "capital_rule",
+              "kind": "시행규칙",
+              "name": "자본시장과 금융투자업에 관한 법률 시행규칙",
+              "file": "capital_rule.json",
+              "version": "291415",
+              "effectiveDate": "20261020"
+            }
+          ]
+        }
+      ]
     }
   ],
   "updatedAt": "2026.12.01"

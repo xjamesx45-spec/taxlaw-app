@@ -50,6 +50,13 @@ class LinkContext {
   final String? decreeId;
   final String? ruleId;
 
+  /// 거래소 규정: 같은 법령군의 규정·시행세칙 문서 id (있으면 "규정 제○조", "세칙 제○조"를 인용으로 본다)
+  final String? regId;
+  final String? detailId;
+
+  /// 거래소 규정: 시장 이름("유가증권시장"). "상장규정"처럼 시장을 빼고 쓴 약칭을 같은 시장 규정으로 찾는다
+  final String namePrefix;
+
   /// 「법령명」 → 문서 id (앱에 없으면 null)
   final String? Function(String name) resolveName;
 
@@ -71,6 +78,9 @@ class LinkContext {
     this.actId,
     this.decreeId,
     this.ruleId,
+    this.regId,
+    this.detailId,
+    this.namePrefix = '',
     required this.resolveName,
     required this.familyOf,
     this.standardDocId,
@@ -255,13 +265,22 @@ final _noteRe = RegExp(
 
 const _subLetters = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허';
 
-final _refRe = RegExp(
+final _refRe = _makeRefRe(false);
+
+/// 거래소 규정·시행세칙 안: "규정 제15조", "세칙 제3조", "이 규정 제2조"도 인용으로 본다
+final _krxRefRe = _makeRefRe(true);
+
+RegExp _makeRefRe(bool krx) => RegExp(
   // 법률 제12345호, 대통령령 제123호 같은 법령번호는 인용이 아니다
-  r'(?<!(?:법률|대통령령|총리령|부령|기획재정부령|조례|규칙)\s?)'
+  r'(?<!(?:법률|대통령령|총리령|부령|기획재정부령|조례|규칙|규정|세칙)\s?)'
   r'(?:「(?<law>[^「」]+)」(?:\(이하[^()]*\))?\s?)?'
   r'(?:(?<![가-힣])(?<pre>같은\s?법\s?시행령|같은\s?법\s?시행규칙|같은\s?법|같은\s?영|같은\s?규칙'
   r'|동법\s?시행령|동법\s?시행규칙|동법|동령|동영'
-  r'|이\s?법|이\s?영|이\s?규칙|법|영|규칙)\s?)?'
+  // 거래소 규정: "법 시행령"(자본시장법 시행령), "같은 규정", 그리고 "상장규정", "외부감사법" 같은 약칭(word)
+  '${krx ? r'|같은\s?규정|이\s?규정|이\s?세칙|법\s?시행령|법\s?시행규칙|시행세칙|규정|세칙' : ''}'
+  r'|이\s?법|이\s?영|이\s?규칙|법|영|규칙'
+  '${krx ? r'|(?<word>[가-힣]{1,15}?(?:법|규정|세칙|시행령|시행규칙))(?=\s?제\s?\d)' : ''}'
+  r')\s?)?'
   r'(?:(?<![가-힣])(?<same>같은\s?조|이\s?조|같은\s?항|이\s?항|같은\s?호|이\s?호|동조|동항|동호)\s?)?'
   r'(?:제(?<art>\d+)조(?:의(?<artb>\d+))?)?'
   r'(?:\s?제(?<para>\d+)항)?'
@@ -310,6 +329,12 @@ List<Segment> _merge(List<Segment> segs) {
 
 bool _isSame(String? s, List<String> keys) => s != null && keys.contains(s);
 
+/// 약칭 앞의 시장 이름 ("코스닥시장 상장규정")
+final _marketRe = RegExp(r'(유가증권시장|코스닥시장|코넥스시장)\s?$');
+
+/// 숫자 조 번호 바로 뒤 ("제1-4조의2" 다음)
+final _brokenArtRe = RegExp(r'\d조(?:의\d+)?\s?$');
+
 List<Segment> _linkRefs(String text, LinkContext ctx) {
   final out = <Segment>[];
 
@@ -328,7 +353,8 @@ List<Segment> _linkRefs(String text, LinkContext ctx) {
   var lawMentioned = false;
 
   var pos = 0;
-  for (final m in _refRe.allMatches(text)) {
+  final re = ctx.regId != null || ctx.detailId != null ? _krxRefRe : _refRe;
+  for (final m in re.allMatches(text)) {
     if (m.end == m.start) continue;
     final law = m.namedGroup('law');
     final pre = m.namedGroup('pre') == null ? null : _strip(m.namedGroup('pre')!);
@@ -348,6 +374,11 @@ List<Segment> _linkRefs(String text, LinkContext ctx) {
     final hasNum = art != null || para != null || item != null || sub != null;
     if (!hasNum) {
       if (law != null) prevEnd = -1;
+      continue;
+    }
+    // "제1-4조의2제5항"처럼 앞의 조 번호를 못 읽은 경우: 뒤의 항·호만 이 조문으로 잘못 잇지 않는다
+    if (art == null && law == null && pre == null && same == null && _brokenArtRe.hasMatch(text.substring(0, m.start))) {
+      prevEnd = -1;
       continue;
     }
 
@@ -374,6 +405,25 @@ List<Segment> _linkRefs(String text, LinkContext ctx) {
         case '규칙':
         case '이규칙':
           doc = ctx.ruleId;
+        case '규정':
+        case '이규정':
+          doc = ctx.regId;
+        case '같은규정':
+          doc = lawMentioned ? lawDoc : ctx.regId;
+        case '세칙':
+        case '이세칙':
+        case '시행세칙':
+          doc = ctx.detailId;
+        case '법시행령':
+          doc = ctx.decreeId;
+        case '법시행규칙':
+          doc = ctx.ruleId;
+        case _ when re == _krxRefRe && m.namedGroup('word') != null:
+          // 약칭: "코스닥시장 상장규정" → 그 시장, "상장규정" → 같은 시장, "소득세법" → 앱의 법령, 그 밖("상법")은 앱에 없음
+          final market = _marketRe.firstMatch(text.substring(0, m.start))?.group(1);
+          doc = (market != null ? ctx.resolveName('$market $pre') : null) ??
+              (market == null && ctx.namePrefix.isNotEmpty ? ctx.resolveName('${ctx.namePrefix} $pre') : null) ??
+              (market == null ? ctx.resolveName(pre) : null);
         case '같은법':
         case '동법':
           doc = lawMentioned ? lawDoc : null;
