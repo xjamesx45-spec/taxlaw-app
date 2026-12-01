@@ -23,7 +23,7 @@
   - 저작권: K-IFRS 파일 앞의 국제회계기준재단 안내에 따르면 "기준서 본문" 한국어판은 한국 내 사용에 한해 재출간 허용. 결론도출근거·적용사례·개념체계는 그 범위가 아니다. 사용자가 한국 내에서만 쓰는 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
 - 상장·공시 (catalog `kospi` 유가증권시장 / `kosdaq` 코스닥시장 묶음, 각 = 상장규정 · 공시규정(각 규정+시행세칙) · 자본시장법): `tool/collect_krx.dart`가 KRX 법무포털(rule.krx.co.kr, 세션 쿠키+CSRF)의 `regulationListData.do` 목록에서 OBOOKID(고정 번호: 유가 상장 15/16, 공시 12/13, 코스닥 상장 20/112, 공시 17/110)로 현행 BOOKID(= version)를 찾고 `regulationViewPop.do` HTML을 읽는다(부칙·별표 제외). 자본시장법은 `tool/laws.json`의 두 묶음에 같은 법령군 `capital`로 들어 있고 `collect.dart`가 한 번만 받는다. `Catalog.allDocs`/`allFamilies`는 중복을 뺀다
   - 거래소 법령군의 `baseLaw: "capital"` → 규정 속 "법"·"영"·"법 시행령"은 자본시장법, "규정"·"세칙"은 같은 법령군, "상장규정"·"공시규정" 약칭은 같은 시장, 그 밖의 약칭("상법")은 링크 안 함 (`link_context.dart`의 `catalogLinkContext`, `linker.dart`의 `_krxRefRe`). AI 영역 `listing`
-  - 출처 표시 필요. 공개 저장소 게시 여부는 사용자 확인 대기 (2026-12)
+  - 출처 표시 필요. 사용자가 비상업적 이용·출처 표시 조건으로 공개 저장소에 올리기로 결정함 (2026-12)
 - `Catalog.withGroupsFrom`: 서버(GitHub) 목록에 없는 묶음은 앱에 든 것을 유지한다 (새 묶음을 앱에 먼저 넣어도 업데이트 확인 때 사라지지 않게)
 - PC 전용 "Claude 프로젝트용 내보내기" (`screens/export_screen.dart`, 첫 화면 오른쪽 위 버튼): 고른 범위의 원문을 Markdown(`export.dart`의 `docToMarkdown`)으로 `문서\실무 법규집 내보내기\날짜\`에 저장하고 프로젝트 지침 글을 함께 만든다. claude.ai 프로젝트에 자동으로 올리는 공개 API는 없어서 파일 끌어다 놓기는 사용자가 한다
 - 다른 PC로 옮기기: `tool/package_windows.ps1` (빌드 → `dist\실무법규집-windows-날짜.zip`, `-OneDrive`면 OneDrive\실무 법규집\에 복사). zip은 약 16MB라 `SendUserFile`로도 보낼 수 있다
