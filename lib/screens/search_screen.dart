@@ -34,7 +34,8 @@ class _SearchScreenState extends State<SearchScreen> {
   late final Future<SearchIndex> _index = _repo.searchIndex();
 
   SearchMode _mode = SearchMode.normal;
-  String? _family; // null = 전체 (세법 + 회계감사기준)
+  String? _family; // 검색 범위: 법령군 id 또는 "g:묶음id". null = 전체
+  String? _group; // 첫 줄에서 고른 묶음
   Timer? _debounce;
   bool _busy = false;
 
@@ -281,21 +282,51 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  /// 검색 범위: 첫 줄은 묶음(세법, 회계감사기준 …), 법령이 여럿인 묶음을 고르면 둘째 줄에 "세법 전체", "법인세법" …
   Widget _familyFilter() {
-    final scopes = _scopes;
-    return ScopeChipBar(
-      children: [
-        for (final l in [null, ...scopes])
-          ChoiceChip(
-            label: Text(l == null ? '전체' : (l.id.startsWith('g:') ? '${l.name} 전체' : l.name)),
-            selected: _family == l?.id,
-            onSelected: (_) {
-              setState(() => _family = l?.id);
-              if (_mode == SearchMode.normal) _run();
-            },
-          ),
-      ],
-    );
+    final groups = _repo.catalog.groups;
+    final group = _group == null ? null : groups.where((g) => g.id == _group).firstOrNull;
+    void pick(String? group, String? scope) {
+      setState(() {
+        _group = group;
+        _family = scope;
+      });
+      if (_mode == SearchMode.normal) _run();
+    }
+
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      ScopeChipBar(
+        key: const ValueKey('groupChips'),
+        children: [
+          ChoiceChip(label: const Text('전체'), selected: _group == null, onSelected: (_) => pick(null, null)),
+          for (final g in groups)
+            ChoiceChip(
+              label: Text(g.name),
+              selected: _group == g.id,
+              // 법령이 하나뿐인 묶음(회계감사기준)은 바로 그 법령, 여럿이면 묶음 전체부터
+              onSelected: (_) => pick(g.id, g.laws.length > 1 ? 'g:${g.id}' : g.laws.first.id),
+            ),
+        ],
+      ),
+      if (group != null && group.laws.length > 1)
+        ScopeChipBar(
+          key: ValueKey('lawChips-${group.id}'),
+          children: [
+            ChoiceChip(
+              label: Text('${group.name} 전체'),
+              selected: _family == 'g:${group.id}',
+              onSelected: (_) => pick(group.id, 'g:${group.id}'),
+            ),
+            for (final l in group.laws)
+              ChoiceChip(
+                // "유가증권시장 상장규정" → "상장규정"
+                label: Text(l.name.startsWith('${group.name} ') ? l.name.substring(group.name.length + 1) : l.name),
+                selected: _family == l.id,
+                onSelected: (_) => pick(group.id, l.id),
+              ),
+          ],
+        ),
+    ]);
   }
 
   Widget _results(ColorScheme scheme) {

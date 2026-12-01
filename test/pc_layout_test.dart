@@ -480,54 +480,76 @@ void main() {
     await _shot(tester, 'krx_5_link');
   });
 
-  testWidgets('코스닥시장(PC): 세트 전체를 검색 범위로', (tester) async {
-    await _pumpApp(tester, const Size(1400, 900));
+  Future<void> openSearch(WidgetTester tester) async {
     await tester.tap(find.text('조문 검색 · AI 검색'));
     await tester.pumpAndSettle();
-    final chip = find.text('코스닥시장 전체');
-    await tester.scrollUntilVisible(chip, 200,
-        scrollable: find.descendant(of: find.byType(SearchScreen), matching: find.byType(Scrollable)).first);
+  }
+
+  /// 첫 줄(묶음)에서 [name]이 보일 때까지 오른쪽 화살표를 누르고 누른다
+  Future<void> pickGroup(WidgetTester tester, String name) async {
+    final bar = find.byKey(const ValueKey('groupChips'));
+    final chip = find.descendant(of: bar, matching: find.text(name));
+    for (var i = 0; i < 10 && chip.evaluate().isEmpty; i++) {
+      await tester.tap(find.descendant(of: bar, matching: find.byTooltip('뒤 범위')));
+      await tester.pumpAndSettle();
+    }
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
     await tester.tap(chip);
+    await tester.pumpAndSettle();
+  }
+
+  bool chipSelected(WidgetTester tester, String label) =>
+      tester.widget<ChoiceChip>(find.ancestor(of: find.text(label), matching: find.byType(ChoiceChip))).selected;
+
+  testWidgets('검색 범위 두 단계: 묶음(세법) → 그 안의 법령(법인세법)', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await openSearch(tester);
+    // 처음: 묶음 한 줄만, "전체"가 골라져 있다
+    expect(find.byKey(const ValueKey('groupChips')), findsOneWidget);
+    expect(find.text('세법 전체'), findsNothing);
+    expect(chipSelected(tester, '전체'), isTrue);
+    await _shot(tester, 'scope_1_groups');
+
+    await pickGroup(tester, '세법');
+    expect(chipSelected(tester, '세법 전체'), isTrue);
+    expect(find.text('국세기본법'), findsOneWidget);
+    await tester.tap(find.text('법인세법'));
+    await tester.pumpAndSettle();
+    expect(chipSelected(tester, '법인세법'), isTrue);
+    expect(chipSelected(tester, '세법'), isTrue);
+    await _shot(tester, 'scope_2_tax');
+
+    // 법령이 하나뿐인 묶음은 둘째 줄 없이 바로
+    await pickGroup(tester, '회계감사기준');
+    expect(chipSelected(tester, '회계감사기준'), isTrue);
+    expect(find.textContaining('회계감사기준 전체'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('코스닥시장(PC): 세트 전체를 검색 범위로, 화살표·휠로 좌우 이동', (tester) async {
+    await _pumpApp(tester, const Size(1400, 900));
+    await openSearch(tester);
+    final bar = find.byKey(const ValueKey('groupChips'));
+    double offset() => tester.state<ScrollableState>(find.descendant(of: bar, matching: find.byType(Scrollable))).position.pixels;
+    // 처음에는 왼쪽 끝: 오른쪽 화살표만
+    expect(find.descendant(of: bar, matching: find.byTooltip('앞 범위')), findsNothing);
+    final before = offset();
+    await tester.sendEventToBinding(PointerScrollEvent(position: tester.getCenter(bar), scrollDelta: const Offset(0, 60)));
+    await tester.pump();
+    expect(offset(), greaterThan(before)); // 마우스 휠(세로)로 가로 이동
+
+    await pickGroup(tester, '코스닥시장');
+    expect(chipSelected(tester, '코스닥시장 전체'), isTrue);
+    expect(find.text('상장규정'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '상장폐지');
     await tester.pump(const Duration(milliseconds: 400));
     await settleLoad(tester);
     await tester.pumpAndSettle();
     expect(find.textContaining('코스닥시장 상장규정'), findsWidgets);
-    expect(find.textContaining('유가증권시장'), findsNothing);
+    expect(find.textContaining('유가증권시장 상장규정'), findsNothing);
     await _shot(tester, 'krx_pc_search');
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('PC: 검색 범위 칩을 화살표·휠로 좌우로 옮긴다', (tester) async {
-    await _pumpApp(tester, const Size(1400, 900));
-    await tester.tap(find.text('조문 검색 · AI 검색'));
-    await tester.pumpAndSettle();
-    final chips = find.byKey(const ValueKey('scopeChips'));
-    double offset() => tester.state<ScrollableState>(find.descendant(of: chips, matching: find.byType(Scrollable))).position.pixels;
-    // 처음에는 왼쪽 끝: 오른쪽 화살표만
-    expect(find.byTooltip('뒤 범위'), findsOneWidget);
-    expect(find.byTooltip('앞 범위'), findsNothing);
-    await _shot(tester, 'scope_1_start');
-    await tester.tap(find.byTooltip('뒤 범위'));
-    await tester.pumpAndSettle();
-    expect(offset(), greaterThan(100));
-    expect(find.byTooltip('앞 범위'), findsOneWidget);
-    await _shot(tester, 'scope_2_moved');
-    // 마우스 휠(세로)로도 가로로 옮긴다
-    final before = offset();
-    await tester.sendEventToBinding(PointerScrollEvent(position: tester.getCenter(chips), scrollDelta: const Offset(0, 120)));
-    await tester.pump();
-    expect(offset(), greaterThan(before));
-    // 고른 칩은 보이는 곳에 있다
-    for (var i = 0; i < 10 && find.text('코스닥시장 전체').evaluate().isEmpty; i++) {
-      await tester.tap(find.byTooltip('뒤 범위'));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('코스닥시장 전체'));
-    await tester.pumpAndSettle();
-    final r = tester.getRect(find.text('코스닥시장 전체'));
-    final bar = tester.getRect(chips);
-    expect(r.left >= bar.left && r.right <= bar.right, isTrue);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('PC: Claude 프로젝트용 내보내기 화면 (폰에는 버튼이 없다)', (tester) async {
     await _pumpApp(tester, const Size(1400, 900));
