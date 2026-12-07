@@ -51,8 +51,8 @@
               "kind": "시행령",
               "name": "법인세법 시행령",
               "file": "corp_decree.json",
-              "version": "290843",
-              "effectiveDate": "20261001"
+              "version": "292121",
+              "effectiveDate": "20261203"
             },
             {
               "id": "corp_rule",
@@ -81,8 +81,8 @@
               "kind": "시행령",
               "name": "소득세법 시행령",
               "file": "income_decree.json",
-              "version": "290841",
-              "effectiveDate": "20261001"
+              "version": "292131",
+              "effectiveDate": "20261203"
             },
             {
               "id": "income_rule",
@@ -1551,5 +1551,5 @@
       ]
     }
   ],
-  "updatedAt": "2026.12.01"
+  "updatedAt": "2026.12.07"
 }
